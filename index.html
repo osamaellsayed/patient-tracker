@@ -1,0 +1,2079 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#0d6e6b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Patient Tracker — Vascular Surgery</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d6e6b'/%3E%3Cpath d='M32 14v36M14 32h36' stroke='%23fff' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#eef2f4; --card:#ffffff; --ink:#12242b; --muted:#5d7380; --line:#d9e3e8;
+  --primary:#0d6e6b; --primary-ink:#ffffff; --primary-soft:#e2f1f0;
+  --danger:#b3261e; --danger-soft:#fceceb;
+  --warn-ink:#7a4d00; --warn-soft:#fff3d4;
+  --up:#b3261e; --down:#1a56b3;
+  --radius:16px;
+  --shadow:0 1px 2px rgba(16,40,50,.06), 0 6px 18px rgba(16,40,50,.07);
+  --safe-b:env(safe-area-inset-bottom, 0px);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink)}
+body{
+  overflow-x:hidden;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans Arabic","Noto Naskh Arabic",Tahoma,sans-serif;
+  font-size:16px; line-height:1.6; -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:rgba(13,110,107,.12);
+  overscroll-behavior-y:contain;
+}
+h1,h2,h3,p{margin:0}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
+.hidden{display:none !important}
+bdi{unicode-bidi:isolate}
+[dir="auto"]{text-align:start}
+
+/* ---------- views ---------- */
+.view{display:none;min-height:100vh;padding-bottom:calc(96px + var(--safe-b))}
+.view.active{display:block}
+
+/* ---------- app bar ---------- */
+.appbar{
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;
+  padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;
+  background:var(--primary);color:var(--primary-ink);
+  box-shadow:0 2px 10px rgba(9,45,44,.18);
+}
+.appbar-main{flex:1;min-width:0}
+.appbar-title{font-size:19px;font-weight:700;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appbar-sub{font-size:12.5px;opacity:.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.appbar-btn{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
+  min-height:38px;padding:0 12px;border-radius:999px;
+  background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600;
+}
+.appbar-btn:active{background:rgba(255,255,255,.3)}
+.appbar-btn.icon{width:40px;justify-content:center;padding:0;font-size:19px;letter-spacing:1px}
+.appbar-btn.ghost{background:transparent}
+.chev{font-size:17px;line-height:1;margin-top:-1px}
+
+/* ---------- generic ---------- */
+.pad{padding:0 14px}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;margin:12px 0}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 2px 8px;font-size:14px;font-weight:700;color:var(--muted)}
+.section-title .link{color:var(--primary);font-weight:700;font-size:13.5px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.tiny{font-size:12px}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.55}
+.divider{height:1px;background:var(--line);margin:12px 0}
+
+/* ---------- search + chips ---------- */
+.search-wrap{margin-top:12px}
+.input,textarea.input,select.input{
+  width:100%;display:block;background:var(--card);border:1.5px solid var(--line);
+  border-radius:12px;padding:11px 13px;min-height:46px;outline:none;
+}
+.input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(13,110,107,.12)}
+textarea.input{min-height:84px;resize:vertical;line-height:1.6}
+input[type=search]{-webkit-appearance:none;appearance:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
+  padding:8px 14px;border-radius:999px;background:var(--card);border:1.5px solid var(--line);
+  font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;
+}
+.chip .count{font-size:12px;font-weight:700;color:var(--muted);background:var(--bg);border-radius:999px;padding:0 7px;min-width:22px;text-align:center}
+.chip.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.chip.on .count{background:rgba(255,255,255,.22);color:#fff}
+
+/* ---------- patient list ---------- */
+.list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.pcard{
+  display:block;width:100%;text-align:start;background:var(--card);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:13px 14px;border:1.5px solid transparent;
+}
+.pcard:active{border-color:var(--primary)}
+.pcard-top{display:flex;align-items:flex-start;gap:10px}
+.pcard-name{font-size:17px;font-weight:700;line-height:1.4;flex:1;min-width:0}
+.badge{
+  flex:0 0 auto;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;
+  background:var(--primary-soft);color:var(--primary);
+}
+.pcard-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:12.5px;color:var(--muted)}
+.pcard-dx{margin-top:7px;font-size:13.5px;color:var(--ink);line-height:1.5}
+.pcard-foot{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.empty{text-align:center;padding:44px 18px;color:var(--muted)}
+.empty .big{font-size:42px;line-height:1;margin-bottom:10px;opacity:.5}
+.empty p{font-size:14.5px;line-height:1.7}
+
+/* ---------- fab ---------- */
+.fab{
+  position:fixed;z-index:30;inset-inline-end:16px;bottom:calc(18px + var(--safe-b));
+  display:inline-flex;align-items:center;gap:8px;height:54px;padding:0 20px 0 18px;
+  border-radius:999px;background:var(--primary);color:#fff;font-size:16px;font-weight:700;
+  box-shadow:0 8px 22px rgba(9,45,44,.32);
+}
+.fab:active{transform:scale(.97)}
+.fab-plus{font-size:22px;font-weight:400;line-height:1;margin-top:-2px}
+
+/* ---------- buttons ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:46px;padding:0 18px;border-radius:12px;font-size:15px;font-weight:700;
+  background:var(--primary);color:#fff;border:1.5px solid var(--primary);
+}
+.btn:active{opacity:.88}
+.btn.block{display:flex;width:100%}
+.btn.sec{background:var(--card);color:var(--primary);border-color:var(--line)}
+.btn.soft{background:var(--primary-soft);color:var(--primary);border-color:transparent}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.danger-ghost{background:var(--danger-soft);color:var(--danger);border-color:transparent}
+.btn.sm{min-height:38px;padding:0 13px;font-size:13.5px;border-radius:10px}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap}
+.btn-row .btn{flex:1}
+
+/* ---------- patient detail ---------- */
+.ptabs{display:flex;gap:6px;padding:12px 14px 0;position:sticky;top:0;z-index:15;background:var(--bg)}
+.ptabs button{
+  flex:1;min-height:42px;border-radius:11px 11px 0 0;font-size:14px;font-weight:700;
+  color:var(--muted);background:rgba(255,255,255,.55);border:1.5px solid var(--line);border-bottom:0;
+}
+.ptabs button.on{background:var(--card);color:var(--primary);box-shadow:0 -2px 6px rgba(16,40,50,.05)}
+.tabpanel{background:var(--card);border-top:1.5px solid var(--line);border-radius:0 0 var(--radius) var(--radius);margin:0 14px 14px;padding:14px;box-shadow:var(--shadow)}
+
+.fact-list{display:flex;flex-direction:column;gap:0}
+.fact{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.fact:last-child{border-bottom:0}
+.fact .k{flex:0 0 34%;font-size:13px;color:var(--muted);font-weight:600}
+.fact .v{flex:1;font-size:15px;white-space:pre-wrap;word-break:break-word}
+.fact .v.empty-v{color:var(--muted);font-size:14px}
+
+/* ---------- labs matrix ---------- */
+.matrix-wrap{overflow-x:auto;overflow-y:visible;margin:0 -14px;padding:0 0 6px;-webkit-overflow-scrolling:touch}
+table.matrix{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:100%}
+table.matrix th,table.matrix td{padding:7px 6px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.matrix thead th{font-size:11.5px;font-weight:700;color:var(--muted);background:var(--card);position:sticky;top:0}
+table.matrix .namecol{
+  position:sticky;inset-inline-start:0;z-index:5;background:var(--card);text-align:start;
+  padding-inline-start:10px;padding-inline-end:8px;min-width:104px;max-width:124px;
+  border-inline-end:1.5px solid var(--line);
+  box-shadow:-1px 0 6px rgba(16,40,50,.06);
+}
+table.matrix thead .namecol{z-index:6}
+table.matrix .tname{font-size:13px;font-weight:700;display:block;line-height:1.25}
+table.matrix .tunit{font-size:10.5px;color:var(--muted);font-weight:500;display:block;line-height:1.3;direction:ltr;unicode-bidi:isolate;text-align:start}
+table.matrix .spark{display:block;margin-top:2px;height:18px}
+table.matrix td.cell{min-width:58px;vertical-align:middle}
+table.matrix td.cell.has-val{background:#fbfdfd}
+.val{font-weight:700;font-size:14px;display:block;line-height:1.2;font-variant-numeric:tabular-nums}
+.val.abn{color:var(--warn-ink);background:var(--warn-soft);border-radius:6px;padding:1px 4px;display:inline-block}
+.arrow{display:block;font-size:9.5px;line-height:1.3;font-weight:700}
+.arrow.up{color:var(--up)}
+.arrow.down{color:var(--down)}
+.arrow.flat{color:#9db0b8}
+.datebtn{font-weight:700;color:var(--primary);font-size:12px}
+.datebtn small{display:block;font-weight:500;color:var(--muted);font-size:10.5px}
+.matrix-empty{padding:22px 8px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+
+/* ---------- labs day form ---------- */
+.labfield{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.labfield:last-of-type{border-bottom:0}
+.labfield .lbl{flex:1;min-width:0}
+.labfield .lbl .n{font-size:14px;font-weight:700;display:block;line-height:1.3}
+.labfield .lbl .u{font-size:11px;color:var(--muted);display:block}
+.labfield .lbl .u.unit{direction:ltr;unicode-bidi:isolate;text-align:start;display:inline-block}
+.labfield .lbl .last{font-size:11px;color:var(--muted);display:block}
+.labfield input{
+  width:96px;flex:0 0 auto;text-align:center;min-height:44px;border:1.5px solid var(--line);
+  border-radius:10px;padding:6px;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;
+}
+.labfield input:focus{border-color:var(--primary);outline:none;box-shadow:0 0 0 3px rgba(13,110,107,.12)}
+.addtest{display:flex;gap:8px;margin-top:10px;min-width:0}
+.addtest input{flex:1;min-width:0;min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px}
+.addtest button{flex:0 0 auto}
+
+/* ---------- imaging ---------- */
+.img-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+.img-tile{
+  position:relative;background:#0f1c22;border-radius:12px;overflow:hidden;aspect-ratio:4/3;
+  box-shadow:var(--shadow);display:block;width:100%;
+}
+.img-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.img-tile .cap{
+  position:absolute;inset-inline:0;bottom:0;padding:14px 8px 6px;color:#fff;font-size:11.5px;
+  background:linear-gradient(to top,rgba(4,16,20,.88),rgba(4,16,20,0));
+  display:flex;justify-content:space-between;gap:6px;align-items:flex-end;
+}
+.img-tile .cap b{font-weight:700;display:block;line-height:1.3}
+.img-tile .cap span{opacity:.85;font-size:10.5px;white-space:nowrap}
+
+/* ---------- forms ---------- */
+.field{margin-bottom:13px}
+.field > label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px}
+.field .req{color:var(--danger)}
+.field-row{display:flex;gap:10px}
+.field-row > .field{flex:1;min-width:0}
+.form-actions{position:sticky;bottom:0;background:linear-gradient(to top,var(--bg) 70%,rgba(238,242,244,0));padding:12px 0 calc(12px + var(--safe-b))}
+.err{color:var(--danger);font-size:13px;margin-top:4px}
+
+/* ---------- settings rows ---------- */
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .grow{flex:1;min-width:0}
+.row .t{font-size:15px;font-weight:600}
+.row .d{font-size:12px;color:var(--muted)}
+.tag{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--primary-soft);color:var(--primary);white-space:nowrap}
+.tag.warn{background:var(--warn-soft);color:var(--warn-ink)}
+.tag.danger{background:var(--danger-soft);color:var(--danger)}
+
+/* ---------- modal / sheet ---------- */
+.overlay{position:fixed;inset:0;z-index:60;background:rgba(10,26,30,.45);display:flex;align-items:flex-end;justify-content:center;padding:0}
+.sheet{
+  width:100%;max-width:520px;background:var(--card);border-radius:18px 18px 0 0;
+  padding:18px 16px calc(18px + var(--safe-b));max-height:88vh;overflow:auto;
+  animation:up .18s ease-out;
+}
+@keyframes up{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
+.sheet h3{font-size:17px;font-weight:700;margin-bottom:6px}
+.sheet p{font-size:14px;color:var(--muted);line-height:1.65}
+.sheet .btn-row{margin-top:16px}
+.sheet textarea{font-size:13px;min-height:120px;direction:ltr;text-align:left}
+
+/* ---------- image viewer ---------- */
+.viewer{position:fixed;inset:0;z-index:70;background:#07100f;display:flex;flex-direction:column}
+.viewer-bar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;color:#fff;background:rgba(0,0,0,.35)}
+.viewer-bar .grow{flex:1;min-width:0}
+.viewer-bar .t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.viewer-bar .d{font-size:12px;opacity:.8}
+.viewer-body{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:8px}
+.viewer-body img{max-width:100%;max-height:100%;object-fit:contain}
+.vbtn{min-height:38px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.18);color:#fff;font-size:13.5px;font-weight:600}
+.vbtn.danger{background:rgba(179,38,30,.9)}
+
+/* ---------- toast ---------- */
+#toast{
+  position:fixed;z-index:90;inset-inline:0;bottom:calc(84px + var(--safe-b));display:flex;justify-content:center;
+  pointer-events:none;padding:0 16px;
+}
+#toast .t{
+  background:#123;color:#fff;font-size:13.5px;font-weight:600;padding:10px 16px;border-radius:999px;
+  box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;transform:translateY(8px);transition:all .18s;
+  max-width:100%;
+}
+#toast .t.show{opacity:1;transform:none}
+#toast .t.bad{background:var(--danger)}
+
+.banner{
+  display:flex;gap:10px;align-items:flex-start;background:var(--warn-soft);color:var(--warn-ink);
+  border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;margin:12px 0;
+}
+.banner b{font-weight:700}
+.note{font-size:12.5px;color:var(--muted);line-height:1.7}
+kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:12px}
+</style>
+</head>
+<body>
+<div id="storage-banner" class="pad hidden"></div>
+
+<!-- ================= LIST ================= -->
+<section class="view" id="view-list">
+  <header class="appbar">
+    <div class="appbar-main">
+      <h1 class="appbar-title">Patient Tracker</h1>
+      <div class="appbar-sub">Vascular Surgery</div>
+    </div>
+    <button class="appbar-btn icon" id="btn-settings" aria-label="Settings">⋯</button>
+  </header>
+  <div class="pad">
+    <div class="search-wrap">
+      <input id="search" dir="auto" class="input" type="search" placeholder="Search by name or file number" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="chips" id="section-chips"></div>
+  </div>
+  <div class="pad"><div class="list" id="patient-list"></div></div>
+  <button class="fab" id="btn-new-patient"><span class="fab-plus">+</span> New patient</button>
+</section>
+
+<!-- ================= PATIENT FORM ================= -->
+<section class="view" id="view-form">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title" id="form-title">New patient</h1>
+    </div>
+  </header>
+  <form id="patient-form" class="pad" novalidate>
+    <div class="card">
+      <div class="field">
+        <label for="f-name">Full name <span class="req">*</span></label>
+        <input class="input" id="f-name" dir="auto" name="name" autocomplete="off" placeholder="e.g. Ahmed Mohamed Ali">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="f-age">Age</label>
+          <input class="input" id="f-age" name="age" type="number" inputmode="numeric" min="0" max="130" placeholder="years">
+        </div>
+        <div class="field">
+          <label for="f-file">File number</label>
+          <input class="input" id="f-file" dir="auto" name="fileNo" inputmode="numeric" autocomplete="off" placeholder="Hospital file number">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="f-admission">Admission date</label>
+          <input class="input" id="f-admission" name="admissionDate" type="date">
+        </div>
+        <div class="field">
+          <label for="f-section">Section</label>
+          <select class="input" id="f-section" name="sectionId"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-diagnosis">Diagnosis</label>
+        <textarea class="input" id="f-diagnosis" dir="auto" name="diagnosis" placeholder="Current diagnosis / reason for admission"></textarea>
+      </div>
+      <div class="field">
+        <label for="f-history">History</label>
+        <textarea class="input" id="f-history" dir="auto" name="history" placeholder="Presenting history, onset, previous operations"></textarea>
+      </div>
+      <div class="field">
+        <label for="f-pmh">Past medical history</label>
+        <textarea class="input" id="f-pmh" dir="auto" name="pmh" placeholder="Hypertension, diabetes, cardiac disease, regular medication"></textarea>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label for="f-notes">Notes</label>
+        <textarea class="input" id="f-notes" dir="auto" name="notes" placeholder="Anything you want to remember"></textarea>
+      </div>
+    </div>
+    <div id="form-error" class="err hidden"></div>
+    <div class="form-actions">
+      <button type="submit" class="btn block" id="form-save">Save</button>
+      <button type="button" class="btn sec block" style="margin-top:10px" data-nav="back">Cancel</button>
+    </div>
+  </form>
+</section>
+
+<!-- ================= PATIENT ================= -->
+<section class="view" id="view-patient">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title" id="p-name">—</h1>
+      <div class="appbar-sub" id="p-sub">—</div>
+    </div>
+    <button class="appbar-btn icon" id="btn-patient-menu" aria-label="Patient options">⋯</button>
+  </header>
+  <div class="ptabs" id="ptabs">
+    <button data-tab="data" class="on">Details</button>
+    <button data-tab="labs">Labs</button>
+    <button data-tab="imaging">Imaging</button>
+  </div>
+  <div class="tabpanel" id="tab-data"></div>
+  <div class="tabpanel hidden" id="tab-labs"></div>
+  <div class="tabpanel hidden" id="tab-imaging"></div>
+</section>
+
+<!-- ================= LAB DAY FORM ================= -->
+<section class="view" id="view-labform">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title" id="labform-title">Add lab day</h1>
+      <div class="appbar-sub" id="labform-sub"></div>
+    </div>
+  </header>
+  <div class="pad">
+    <div class="card">
+      <div class="field" style="margin-bottom:6px">
+        <label for="lab-date">Date</label>
+        <input class="input" id="lab-date" type="date">
+      </div>
+    </div>
+    <div class="card">
+      <div class="section-title" style="margin:0 0 4px">Tests <span class="hint" id="lab-count"></span></div>
+      <div id="lab-fields"></div>
+      <div class="addtest">
+        <input id="new-test-name" dir="auto" placeholder="Another test (e.g. LDH or D-dimer)" autocomplete="off">
+        <button type="button" class="btn sec sm" id="btn-add-test">Add</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Leave a box empty if the test was not done. Numbers only.</div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn block" id="btn-save-lab">Save lab day</button>
+      <button type="button" class="btn sec block" id="btn-delete-lab" style="margin-top:10px">Delete this day</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= IMAGE FORM ================= -->
+<section class="view" id="view-imgform">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title">Add image</h1>
+      <div class="appbar-sub" id="imgform-sub"></div>
+    </div>
+  </header>
+  <div class="pad">
+    <div class="card">
+      <div class="field">
+        <label for="i-type">Imaging type</label>
+        <select class="input" id="i-type">
+          <option>Plain X-ray</option>
+          <option>CT</option>
+          <option>Doppler</option>
+          <option>MRI</option>
+          <option>Ultrasound</option>
+          <option>Angiogram</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="i-date">Date</label>
+        <input class="input" id="i-date" type="date">
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label for="i-label">Short label (optional)</label>
+        <input class="input" id="i-label" dir="auto" placeholder="e.g. Right leg Doppler — 70% stenosis">
+      </div>
+    </div>
+    <div class="card">
+      <div class="field" style="margin-bottom:10px">
+        <label for="i-file">Image</label>
+        <input class="input" id="i-file" type="file" accept="image/*">
+      </div>
+      <button type="button" class="btn sec block" id="btn-i-camera">Open camera</button>
+      <input id="i-camera" type="file" accept="image/*" capture="environment" class="hidden">
+      <div class="hint" style="margin-top:10px">Photos are shrunk automatically before they are stored, to save space.</div>
+    </div>
+    <div id="img-preview" class="card hidden" style="padding:8px">
+      <img id="img-preview-img" alt="" style="width:100%;border-radius:10px;display:block">
+    </div>
+    <div id="img-error" class="err hidden"></div>
+    <div class="form-actions">
+      <button type="button" class="btn block" id="btn-save-img">Save image</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SETTINGS ================= -->
+<section class="view" id="view-settings">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title">Settings</h1>
+    </div>
+  </header>
+  <div class="pad">
+    <div class="section-title">Sections</div>
+    <div class="card">
+      <div id="section-manager"></div>
+      <button class="btn sec sm block" id="btn-add-section" style="margin-top:12px">+ New section</button>
+      <div class="hint" style="margin-top:8px">Rename any section. Move a patient between sections from their record.</div>
+    </div>
+
+    <div class="section-title">Backup</div>
+    <div class="card">
+      <button class="btn block" id="btn-export">Export backup (JSON)</button>
+      <div class="hint" style="margin-top:8px" id="export-hint">Downloads a file with every patient, lab result and image. Keep it somewhere safe.</div>
+      <div class="divider"></div>
+      <button class="btn sec block" id="btn-import">Import from file</button>
+      <input type="file" id="import-file" accept="application/json,.json,text/plain" class="hidden">
+      <button class="btn sec block" id="btn-import-text" style="margin-top:10px">Import by paste</button>
+      <div class="hint" style="margin-top:8px">Importing replaces everything on this phone with the file. Take a backup first.</div>
+    </div>
+
+    <div class="section-title">About</div>
+    <div class="card">
+      <div class="row">
+        <div class="grow">
+          <div class="t">Storage on this device</div>
+          <div class="d" id="storage-info">—</div>
+        </div>
+        <span class="tag" id="storage-tag">—</span>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="t">Patients, labs and images</div>
+          <div class="d" id="counts-info">—</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="t">Add to home screen</div>
+          <div class="d">In Chrome: menu ⋮ → “Add to Home screen”. It then opens like an app.</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="t">Privacy</div>
+          <div class="d">No server, no account, no internet. Everything stays on this phone.</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="t">Delete all data</div>
+          <div class="d">Removes every patient from the phone for good.</div>
+        </div>
+        <button class="btn danger-ghost sm" id="btn-wipe">Delete</button>
+      </div>
+    </div>
+    <div class="note" style="margin:14px 2px 0">Version 1. Data is stored on this phone only, so use export and import to move it.</div>
+  </div>
+</section>
+
+<div id="modal-root"></div>
+<div id="toast"><div class="t" id="toast-text"></div></div>
+<div id="viewer-root"></div>
+<script>
+/* =====================================================================
+   Patient Tracker — Vascular Surgery
+   Standalone app: runs on the phone with no internet and no server.
+   All data is stored on the device itself.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  /* ------------------------------ helpers ------------------------------ */
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  var uidSeq = 0;
+  function uid(p) { uidSeq++; return (p || 'id') + Date.now().toString(36) + uidSeq.toString(36) + Math.random().toString(36).slice(2, 6); }
+  var AR_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function isoOf(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function todayISO() { return isoOf(new Date()); }
+  function parseISO(s) {
+    if (!s || typeof s !== 'string') return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3]);
+  }
+  function fmtDate(iso) {
+    var d = parseISO(iso);
+    if (!d) return iso ? String(iso) : '';
+    return d.getDate() + ' ' + AR_MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
+  function fmtShort(iso) {
+    var d = parseISO(iso);
+    if (!d) return iso ? String(iso) : '';
+    return d.getDate() + '/' + (d.getMonth() + 1);
+  }
+  function fmtNum(v) {
+    if (v === null || v === undefined || v === '') return '';
+    var n = Number(v);
+    if (!isFinite(n)) return String(v);
+    return String(Math.round(n * 1000) / 1000);
+  }
+  function toNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(String(v).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }).replace(/,/g, '.'));
+    return isFinite(n) ? n : null;
+  }
+  function cleanNumText(v) {
+    if (v === null || v === undefined) return '';
+    var s = String(v).trim()
+      .replace(/[\u0660-\u0669]/g, function (c) { return String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(c)); })
+      .replace(/[\u06F0-\u06F9]/g, function (c) { return String('\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9'.indexOf(c)); })
+      .replace(/[\u066C,\s]/g, '').replace(/\u066B/g, '.');
+    if (s === '') return '';
+    var n = Number(s);
+    return isFinite(n) ? s : '';
+  }
+  function clampAge(v) { var n = toNum(v); if (n === null) return ''; return String(Math.max(0, Math.min(130, Math.round(n)))); }
+  function daysBetween(a, b) {
+    var da = parseISO(a), db = parseISO(b);
+    if (!da || !db) return null;
+    return Math.round((db - da) / 86400000);
+  }
+
+  /* ------------------------------ toast ------------------------------ */
+  var toastTimer = null;
+  function toast(msg, bad) {
+    var box = $('#toast'), el = $('#toast-text');
+    if (!box || !el) return;
+    el.textContent = msg;
+    el.className = 't show' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 't' + (bad ? ' bad' : ''); }, 2600);
+  }
+
+  /* ------------------------------ storage ------------------------------ */
+  /* Prefers IndexedDB, falls back to localStorage, and if neither works it
+     runs in memory and warns the user. */
+  var DB = (function () {
+    var mode = 'mem', idb = null, mem = Object.create(null), ready = false;
+
+    function openIDB() {
+      return new Promise(function (resolve, reject) {
+        if (!window.indexedDB) return reject(new Error('no-idb'));
+        var settled = false;
+        var t = setTimeout(function () { if (!settled) { settled = true; reject(new Error('timeout')); } }, 2500);
+        var req;
+        try { req = window.indexedDB.open('vascular-tracker', 1); } catch (e) { clearTimeout(t); return reject(e); }
+        req.onupgradeneeded = function () {
+          var d = req.result;
+          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+        };
+        req.onsuccess = function () {
+          var d = req.result;
+          try {
+            var tx = d.transaction('kv', 'readwrite');
+            tx.objectStore('kv').put('1', '__probe');
+            tx.oncomplete = function () { if (!settled) { settled = true; clearTimeout(t); resolve(d); } };
+            tx.onerror = function () { if (!settled) { settled = true; clearTimeout(t); reject(tx.error || new Error('tx')); } };
+            tx.onabort = function () { if (!settled) { settled = true; clearTimeout(t); reject(tx.error || new Error('abort')); } };
+          } catch (e) { if (!settled) { settled = true; clearTimeout(t); reject(e); } }
+        };
+        req.onerror = function () { if (!settled) { settled = true; clearTimeout(t); reject(req.error || new Error('open')); } };
+        req.onblocked = function () { if (!settled) { settled = true; clearTimeout(t); reject(new Error('blocked')); } };
+      });
+    }
+
+    function probeLS() {
+      try {
+        var k = '__vt_probe__';
+        window.localStorage.setItem(k, '1');
+        window.localStorage.removeItem(k);
+        return true;
+      } catch (e) { return false; }
+    }
+
+    function init() {
+      if (ready) return Promise.resolve(mode);
+      ready = true;
+      return openIDB().then(function (d) {
+        idb = d; mode = 'idb';
+        d.onversionchange = function () { try { d.close(); } catch (e) {} idb = null; mode = 'ls'; };
+        return mode;
+      }).catch(function () {
+        mode = probeLS() ? 'ls' : 'mem';
+        return mode;
+      });
+    }
+
+    function get(key) {
+      return new Promise(function (resolve) {
+        if (mode === 'idb' && idb) {
+          try {
+            var tx = idb.transaction('kv', 'readonly');
+            var r = tx.objectStore('kv').get(key);
+            r.onsuccess = function () { resolve(r.result === undefined ? null : r.result); };
+            r.onerror = function () { resolve(null); };
+          } catch (e) { resolve(null); }
+          return;
+        }
+        if (mode === 'ls') {
+          try { resolve(window.localStorage.getItem(key)); } catch (e) { resolve(null); }
+          return;
+        }
+        resolve(key in mem ? mem[key] : null);
+      });
+    }
+
+    function set(key, val) {
+      return new Promise(function (resolve, reject) {
+        if (mode === 'idb' && idb) {
+          try {
+            var tx = idb.transaction('kv', 'readwrite');
+            tx.objectStore('kv').put(val, key);
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { reject(tx.error || new Error('write')); };
+            tx.onabort = function () { reject(tx.error || new Error('abort')); };
+          } catch (e) { reject(e); }
+          return;
+        }
+        if (mode === 'ls') {
+          try { window.localStorage.setItem(key, val); resolve(true); }
+          catch (e) { reject(e); }
+          return;
+        }
+        mem[key] = val; resolve(true);
+      });
+    }
+
+    function del(key) {
+      return new Promise(function (resolve) {
+        if (mode === 'idb' && idb) {
+          try {
+            var tx = idb.transaction('kv', 'readwrite');
+            tx.objectStore('kv').delete(key);
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+          } catch (e) { resolve(false); }
+          return;
+        }
+        if (mode === 'ls') { try { window.localStorage.removeItem(key); } catch (e) {} return resolve(true); }
+        delete mem[key]; resolve(true);
+      });
+    }
+
+    function clearAll() {
+      return new Promise(function (resolve) {
+        if (mode === 'idb' && idb) {
+          try {
+            var tx = idb.transaction('kv', 'readwrite');
+            tx.objectStore('kv').clear();
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+          } catch (e) { resolve(false); }
+          return;
+        }
+        if (mode === 'ls') {
+          try {
+            var ks = [];
+            for (var i = 0; i < window.localStorage.length; i++) {
+              var k = window.localStorage.key(i);
+              if (k && k.indexOf('vt.') === 0) ks.push(k);
+            }
+            ks.forEach(function (k) { window.localStorage.removeItem(k); });
+          } catch (e) {}
+          return resolve(true);
+        }
+        mem = Object.create(null); resolve(true);
+      });
+    }
+
+    return {
+      init: init, get: get, set: set, del: del, clearAll: clearAll,
+      mode: function () { return mode; },
+      modeLabel: function () {
+        return mode === 'idb' ? 'IndexedDB' : mode === 'ls' ? 'local storage' : 'memory only';
+      }
+    };
+  })();
+
+  /* ------------------------------ defaults ------------------------------ */
+  var DEFAULT_SECTIONS = ['Vascular', 'Clean', 'Scattered', 'Other'];
+
+  var DEFAULT_TESTS = [
+    { key: 'wbc', name: 'WBC', label: 'white cell count', unit: '×10³/µL', min: 4, max: 11 },
+    { key: 'hb', name: 'Hb', label: 'haemoglobin', unit: 'g/dL', min: 12, max: 16 },
+    { key: 'hct', name: 'Hct', label: 'haematocrit', unit: '%', min: 36, max: 46 },
+    { key: 'plt', name: 'Platelets', label: 'platelets', unit: '×10³/µL', min: 150, max: 450 },
+    { key: 'crp', name: 'CRP', label: 'C-reactive protein', unit: 'mg/L', min: 0, max: 5 },
+    { key: 'creat', name: 'Creatinine', label: 'creatinine', unit: 'mg/dL', min: 0.6, max: 1.3 },
+    { key: 'urea', name: 'Urea', label: 'urea', unit: 'mg/dL', min: 15, max: 45 },
+    { key: 'inr', name: 'INR', label: 'prothrombin ratio', unit: '', min: 0.8, max: 1.2 },
+    { key: 'pt', name: 'PT', label: 'prothrombin time', unit: 'sec', min: 11, max: 14 },
+    { key: 'aptt', name: 'aPTT', label: 'thromboplastin time', unit: 'sec', min: 25, max: 35 },
+    { key: 'na', name: 'Na', label: 'sodium', unit: 'mmol/L', min: 135, max: 145 },
+    { key: 'k', name: 'K', label: 'potassium', unit: 'mmol/L', min: 3.5, max: 5.1 },
+    { key: 'glu', name: 'Glucose', label: 'glucose', unit: 'mg/dL', min: 70, max: 140 }
+  ];
+
+  function makeTest(def) {
+    return { id: uid('t'), name: def.name, label: def.label || '', unit: def.unit || '', min: def.min === undefined ? null : def.min, max: def.max === undefined ? null : def.max };
+  }
+  function defaultTestPanel() { return DEFAULT_TESTS.map(makeTest); }
+
+  /* ------------------------------ state ------------------------------ */
+  var STATE_KEY = 'vt.state.v1';
+  var IMG_PREFIX = 'vt.img.';
+
+  var state = null;
+  var saveTimer = null;
+
+  function blankState() {
+    return {
+      version: 1,
+      createdAt: new Date().toISOString(),
+      sections: DEFAULT_SECTIONS.map(function (n) { return { id: uid('s'), name: n }; }),
+      patients: []
+    };
+  }
+
+  function demoImage() {
+    try {
+      var c = document.createElement('canvas');
+      c.width = 720; c.height = 480;
+      var g = c.getContext('2d');
+      var grd = g.createLinearGradient(0, 0, 720, 480);
+      grd.addColorStop(0, '#0b1a20'); grd.addColorStop(0.5, '#123039'); grd.addColorStop(1, '#0b1a20');
+      g.fillStyle = grd; g.fillRect(0, 0, 720, 480);
+      g.strokeStyle = 'rgba(180,230,235,.35)'; g.lineWidth = 2;
+      for (var i = 0; i < 26; i++) {
+        g.beginPath();
+        var y = 40 + i * 16;
+        g.moveTo(30, y);
+        for (var x = 30; x < 690; x += 20) g.lineTo(x, y + Math.sin((x + i * 30) / 55) * 9);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(255,255,255,.9)';
+      g.font = 'bold 34px sans-serif'; g.textAlign = 'center';
+      g.fillText('Sample image', 360, 250);
+      g.font = '20px sans-serif'; g.fillStyle = 'rgba(255,255,255,.65)';
+      g.fillText('Delete it and add real images', 360, 292);
+      return c.toDataURL('image/jpeg', 0.7);
+    } catch (e) { return null; }
+  }
+
+  function seedDemo() {
+    var st = blankState();
+    var now = new Date();
+    var d1 = isoOf(new Date(now.getTime() - 4 * 86400000));
+    var d2 = isoOf(new Date(now.getTime() - 2 * 86400000));
+    var d3 = todayISO();
+    var t1 = defaultTestPanel();
+    var t2 = defaultTestPanel();
+    function setOf(tests, map) {
+      var vals = {};
+      tests.forEach(function (t) { if (map[t.name] !== undefined) vals[t.id] = map[t.name]; });
+      return vals;
+    }
+    st.patients.push({
+      id: uid('p'),
+      name: 'Demo patient 1 (delete me)',
+      age: '58',
+      fileNo: '12345',
+      admissionDate: d1,
+      sectionId: st.sections[0].id,
+      diagnosis: 'Right carotid artery stenosis — under assessment',
+      history: 'Placeholder data for a look around. Admitted with neck pain and dizziness for two weeks.',
+      pmh: 'Hypertension and diabetes. On aspirin.',
+      notes: 'A demo patient so you can see how labs and images look. Delete it and add your own.',
+      tests: t1,
+      labs: [
+        { id: uid('l'), date: d1, values: setOf(t1, { WBC: '7.2', Hb: '13.4', Hct: '40', Platelets: '240', CRP: '6', Creatinine: '1.0', Urea: '32', INR: '1.0', PT: '12.4', aPTT: '30', Na: '138', K: '4.2', Glucose: '120' }) },
+        { id: uid('l'), date: d2, values: setOf(t1, { WBC: '9.8', Hb: '12.6', Hct: '37.5', Platelets: '210', CRP: '24', Creatinine: '1.1', Urea: '38', INR: '1.1', PT: '12.9', aPTT: '31', Na: '137', K: '4.4', Glucose: '148' }) },
+        { id: uid('l'), date: d3, values: setOf(t1, { WBC: '13.4', Hb: '11.8', Hct: '35', Platelets: '190', CRP: '58', Creatinine: '1.2', Urea: '44', INR: '1.2', PT: '13.4', aPTT: '33', Na: '136', K: '4.6', Glucose: '171' }) }
+      ],
+      images: []
+    });
+    var demo = demoImage();
+    if (demo) {
+      st.patients[0].images.push({ id: uid('i'), date: d2, type: 'Doppler', label: 'Right carotid Doppler — sample image', w: 720, h: 480 });
+      st.pendingImages = [{ id: st.patients[0].images[0].id, data: demo }];
+    }
+    st.patients.push({
+      id: uid('p'),
+      name: 'Demo patient 2 (delete me)',
+      age: '64',
+      fileNo: '12346',
+      admissionDate: todayISO(),
+      sectionId: st.sections[3].id,
+      diagnosis: 'Chronic venous insufficiency — valve incompetence',
+      history: 'Second demo patient. No labs yet.',
+      pmh: 'Obesity.',
+      notes: '',
+      tests: t2,
+      labs: [],
+      images: []
+    });
+    return st;
+  }
+
+  function normalizeState(st) {
+    if (!st || typeof st !== 'object') return blankState();
+    if (!Array.isArray(st.sections) || !st.sections.length) st.sections = DEFAULT_SECTIONS.map(function (n) { return { id: uid('s'), name: n }; });
+    if (!Array.isArray(st.patients)) st.patients = [];
+    st.patients.forEach(function (p) {
+      p.id = p.id || uid('p');
+      p.name = p.name || '';
+      p.age = p.age == null ? '' : String(p.age);
+      p.fileNo = p.fileNo == null ? '' : String(p.fileNo);
+      p.admissionDate = p.admissionDate || '';
+      p.diagnosis = p.diagnosis || '';
+      p.history = p.history || '';
+      p.pmh = p.pmh || '';
+      p.notes = p.notes || '';
+      if (!Array.isArray(p.tests) || !p.tests.length) p.tests = defaultTestPanel();
+      p.tests.forEach(function (t) { t.id = t.id || uid('t'); if (t.min === undefined) t.min = null; if (t.max === undefined) t.max = null; });
+      if (!Array.isArray(p.labs)) p.labs = [];
+      p.labs.forEach(function (l) { l.id = l.id || uid('l'); if (!l.values) l.values = {}; });
+      if (!Array.isArray(p.images)) p.images = [];
+      p.images.forEach(function (im) { im.id = im.id || uid('i'); });
+      if (!p.sectionId || !st.sections.some(function (s) { return s.id === p.sectionId; })) p.sectionId = st.sections[0].id;
+    });
+    if (!st.version) st.version = 1;
+    return st;
+  }
+
+  function saveState() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { persistNow(); }, 220);
+  }
+
+  function persistNow() {
+    if (!state) return Promise.resolve(false);
+    return DB.set(STATE_KEY, JSON.stringify(state)).catch(function () {
+      toast('Could not save to the device — export a backup now', true);
+      return false;
+    });
+  }
+
+  function loadState() {
+    return DB.get(STATE_KEY).then(function (raw) {
+      if (!raw) {
+        var seeded = seedDemo();
+        var pend = seeded.pendingImages || [];
+        delete seeded.pendingImages;
+        state = normalizeState(seeded);
+        return Promise.all(pend.map(function (p) { return DB.set(IMG_PREFIX + p.id, p.data); })).then(function () {
+          return persistNow();
+        }).then(function () { return state; });
+      }
+      var parsed = null;
+      try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+      state = normalizeState(parsed);
+      return state;
+    });
+  }
+
+  /* ------------------------------ selectors ------------------------------ */
+  function getPatient(id) {
+    if (!state) return null;
+    for (var i = 0; i < state.patients.length; i++) if (state.patients[i].id === id) return state.patients[i];
+    return null;
+  }
+  function getSection(id) {
+    if (!state) return null;
+    for (var i = 0; i < state.sections.length; i++) if (state.sections[i].id === id) return state.sections[i];
+    return null;
+  }
+  function sectionName(id) { var s = getSection(id); return s ? s.name : 'No section'; }
+  function patientsInSection(id) { return state.patients.filter(function (p) { return p.sectionId === id; }); }
+  function sortedLabs(p) {
+    return p.labs.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  function lastLabDate(p) {
+    if (!p.labs.length) return '';
+    var s = sortedLabs(p);
+    return s[s.length - 1].date;
+  }
+  function rawOf(lab, testId) {
+    if (!lab || !lab.values) return null;
+    var v = lab.values[testId];
+    if (v === undefined || v === null || String(v).trim() === '') return null;
+    return v;
+  }
+  function valueOf(patient, lab, testId) {
+    var raw = rawOf(lab, testId);
+    if (raw === null) return null;
+    var n = Number(raw);
+    return isFinite(n) ? n : null;
+  }
+
+  /* ------------------------------ router ------------------------------ */
+  var route = { view: 'list', patientId: null, tab: 'data', labDate: null, labDraft: null, imageDraft: null, formPatientId: null, filterSection: 'all', search: '' };
+
+  function applyRoute(r) {
+    var v = r && r.view ? r.view : 'list';
+    route = Object.assign({}, route, r, { view: v });
+    $$('.view').forEach(function (el) { el.classList.remove('active'); });
+    var el = $('#view-' + v);
+    if (el) el.classList.add('active');
+    if (v === 'list') renderList();
+    if (v === 'form') renderForm();
+    if (v === 'patient') renderPatient();
+    if (v === 'labform') renderLabForm();
+    if (v === 'imgform') renderImgForm();
+    if (v === 'settings') renderSettings();
+    window.scrollTo(0, 0);
+  }
+
+  function go(r, replace) {
+    var next = Object.assign({}, route, r);
+    delete next.labDraft; delete next.imageDraft;
+    if (r && r.labDate === undefined && r.view === 'labform') { /* keep */ }
+    try {
+      if (replace) history.replaceState(next, '');
+      else history.pushState(next, '');
+    } catch (e) {}
+    applyRoute(next);
+  }
+
+  window.addEventListener('popstate', function (e) {
+    applyRoute(e.state || { view: 'list' });
+  });
+
+  /* ------------------------------ modal ------------------------------ */
+  function closeModal() {
+    var root = $('#modal-root');
+    if (root) root.innerHTML = '';
+  }
+
+  function openModal(opts) {
+    var root = $('#modal-root');
+    if (!root) return;
+    var buttons = (opts.buttons || []).map(function (b, i) {
+      return '<button type="button" class="btn ' + (b.className || 'sec') + '" data-mbtn="' + i + '">' + esc(b.label) + '</button>';
+    }).join('');
+    root.innerHTML =
+      '<div class="overlay" data-mclose="1"><div class="sheet" role="dialog" aria-modal="true">' +
+      (opts.title ? '<h3>' + esc(opts.title) + '</h3>' : '') +
+      (opts.body ? '<p>' + opts.body + '</p>' : '') +
+      (opts.html || '') +
+      '<div class="btn-row">' + buttons + '</div>' +
+      '</div></div>';
+    var overlay = $('.overlay', root);
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay && opts.dismissable !== false) closeModal();
+    });
+    (opts.buttons || []).forEach(function (b, i) {
+      var btn = $('[data-mbtn="' + i + '"]', root);
+      if (btn && b.onClick) btn.addEventListener('click', function () { b.onClick(root); });
+    });
+    if (opts.onOpen) opts.onOpen(root);
+  }
+
+  function confirmDialog(title, body, okLabel, onOk, danger) {
+    openModal({
+      title: title,
+      body: body,
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: okLabel || 'Done', className: danger ? 'danger' : '', onClick: function () { closeModal(); onOk(); } }
+      ]
+    });
+  }
+
+
+  /* =====================================================================
+     Patient list
+     ===================================================================== */
+  function matchesSearch(p, q) {
+    if (!q) return true;
+    var hay = [p.name, p.fileNo, p.diagnosis, p.notes, p.pmh, p.history, sectionName(p.sectionId)].join(' ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function patientCard(p) {
+    var labsCount = p.labs.length;
+    var last = lastLabDate(p);
+    var meta = [];
+    if (p.age) meta.push('Age <bdi>' + esc(p.age) + '</bdi> yrs');
+    if (p.fileNo) meta.push('File <bdi>' + esc(p.fileNo) + '</bdi>');
+    if (p.admissionDate) meta.push('Admitted <bdi>' + esc(fmtShort(p.admissionDate)) + '</bdi>');
+    var foot = [];
+    foot.push(labsCount ? (labsCount === 1 ? '1 lab day' : labsCount + ' lab days') : 'No labs');
+    if (last) foot.push('Last labs <bdi>' + esc(fmtShort(last)) + '</bdi>');
+    if (p.images.length) foot.push(p.images.length === 1 ? '1 image' : p.images.length + ' images');
+    return '<button class="pcard" data-pid="' + esc(p.id) + '">' +
+      '<div class="pcard-top">' +
+      '<div class="pcard-name" dir="auto">' + esc(p.name || 'Unnamed') + '</div>' +
+      '<span class="badge">' + esc(sectionName(p.sectionId)) + '</span>' +
+      '</div>' +
+      (meta.length ? '<div class="pcard-meta">' + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>' : '') +
+      (p.diagnosis ? '<div class="pcard-dx" dir="auto">' + esc(p.diagnosis) + '</div>' : '') +
+      '<div class="pcard-foot">' + foot.map(function (f) { return '<span>' + f + '</span>'; }).join('') + '</div>' +
+      '</button>';
+  }
+
+  function renderList() {
+    var chips = $('#section-chips');
+    if (!chips || !state) return;
+    var total = state.patients.length;
+    var chipHtml = '<button class="chip' + (route.filterSection === 'all' ? ' on' : '') + '" data-sec="all">All <span class="count">' + total + '</span></button>';
+    state.sections.forEach(function (s) {
+      var n = patientsInSection(s.id).length;
+      chipHtml += '<button class="chip' + (route.filterSection === s.id ? ' on' : '') + '" data-sec="' + esc(s.id) + '"><span dir="auto">' + esc(s.name) + '</span> <span class="count">' + n + '</span></button>';
+    });
+    chips.innerHTML = chipHtml;
+    $$('.chip', chips).forEach(function (b) {
+      b.addEventListener('click', function () {
+        route.filterSection = b.getAttribute('data-sec');
+        renderList();
+      });
+    });
+
+    var list = $('#patient-list');
+    var q = (route.search || '').trim().toLowerCase();
+    var html = '';
+
+    if (!state.patients.length) {
+      list.innerHTML = '<div class="empty"><div class="big">👤</div><p>No patients yet.<br>Tap “New patient” to start.</p></div>';
+      return;
+    }
+
+    var pool = state.patients.filter(function (p) { return matchesSearch(p, q); });
+
+    if (route.filterSection !== 'all') {
+      pool = pool.filter(function (p) { return p.sectionId === route.filterSection; });
+      pool.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
+      html = pool.length
+        ? pool.map(patientCard).join('')
+        : '<div class="empty"><p>No patients in this section' + (q ? ' matching the search' : '') + '.</p></div>';
+    } else {
+      state.sections.forEach(function (s) {
+        var inSec = pool.filter(function (p) { return p.sectionId === s.id; });
+        if (!inSec.length) return;
+        inSec.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
+        html += '<div class="section-title"><span>' + esc(s.name) + '</span><span class="small muted">' + inSec.length + '</span></div>';
+        html += inSec.map(patientCard).join('');
+      });
+      var orphan = pool.filter(function (p) { return !state.sections.some(function (s) { return s.id === p.sectionId; }); });
+      if (orphan.length) html += orphan.map(patientCard).join('');
+      if (!html) html = '<div class="empty"><p>Nothing matches that search.</p></div>';
+    }
+
+    list.innerHTML = html;
+    $$('.pcard', list).forEach(function (b) {
+      b.addEventListener('click', function () {
+        go({ view: 'patient', patientId: b.getAttribute('data-pid'), tab: 'data' });
+      });
+    });
+  }
+
+  /* =====================================================================
+     Patient form (add / edit)
+     ===================================================================== */
+  function fillSectionSelect(sel, selectedId) {
+    if (!sel) return;
+    sel.innerHTML = state.sections.map(function (s) {
+      return '<option value="' + esc(s.id) + '"' + (s.id === selectedId ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+    }).join('');
+  }
+
+  function renderForm() {
+    if (!state) return;
+    var p = route.formPatientId ? getPatient(route.formPatientId) : null;
+    $('#form-title').textContent = p ? 'Edit patient' : 'New patient';
+    $('#f-name').value = p ? p.name : '';
+    $('#f-age').value = p ? p.age : '';
+    $('#f-file').value = p ? p.fileNo : '';
+    $('#f-admission').value = p ? p.admissionDate : todayISO();
+    $('#f-diagnosis').value = p ? p.diagnosis : '';
+    $('#f-history').value = p ? p.history : '';
+    $('#f-pmh').value = p ? p.pmh : '';
+    $('#f-notes').value = p ? p.notes : '';
+    var defaultSec = route.filterSection !== 'all' ? route.filterSection : (state.sections[0] && state.sections[0].id);
+    fillSectionSelect($('#f-section'), p ? p.sectionId : defaultSec);
+    var err = $('#form-error');
+    if (err) { err.textContent = ''; err.classList.add('hidden'); }
+    $('#form-save').textContent = p ? 'Save changes' : 'Save patient';
+  }
+
+  function submitPatientForm(e) {
+    if (e) e.preventDefault();
+    if (!state) return;
+    var name = ($('#f-name').value || '').trim();
+    if (!name) {
+      var err = $('#form-error');
+      if (err) { err.textContent = 'Enter the patient name first.'; err.classList.remove('hidden'); }
+      $('#f-name').focus();
+      return;
+    }
+    var editing = route.formPatientId ? getPatient(route.formPatientId) : null;
+    var target = editing;
+    if (!target) {
+      target = {
+        id: uid('p'), name: '', age: '', fileNo: '', admissionDate: '', sectionId: state.sections[0].id,
+        diagnosis: '', history: '', pmh: '', notes: '', tests: defaultTestPanel(), labs: [], images: []
+      };
+      state.patients.push(target);
+    }
+    target.name = name;
+    target.age = clampAge($('#f-age').value);
+    target.fileNo = ($('#f-file').value || '').trim();
+    target.admissionDate = $('#f-admission').value || '';
+    target.sectionId = $('#f-section').value || (state.sections[0] && state.sections[0].id);
+    target.diagnosis = ($('#f-diagnosis').value || '').trim();
+    target.history = ($('#f-history').value || '').trim();
+    target.pmh = ($('#f-pmh').value || '').trim();
+    target.notes = ($('#f-notes').value || '').trim();
+    saveState();
+    toast(editing ? 'Changes saved' : 'Patient added');
+    go({ view: 'patient', patientId: target.id, tab: 'data', formPatientId: null }, true);
+  }
+
+  /* =====================================================================
+     Patient record
+     ===================================================================== */
+  function renderPatient() {
+    var p = getPatient(route.patientId);
+    if (!state || !p) { go({ view: 'list' }, true); return; }
+
+    $('#p-name').textContent = p.name || 'Unnamed';
+    $('#p-name').setAttribute('dir', 'auto');
+    var bits = [];
+    if (p.age) bits.push(p.age + ' yrs');
+    if (p.fileNo) bits.push('File ' + p.fileNo);
+    bits.push(sectionName(p.sectionId));
+    if (p.admissionDate) {
+      var stay = daysBetween(p.admissionDate, todayISO());
+      if (stay === 0) bits.push('day 0');
+      else if (stay === 1) bits.push('day 1');
+      else if (stay !== null && stay > 1) bits.push('day ' + stay);
+    }
+    $('#p-sub').textContent = bits.join(' • ');
+
+    $$('#ptabs button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tab') === route.tab);
+    });
+    ['data', 'labs', 'imaging'].forEach(function (t) {
+      var el = $('#tab-' + t);
+      if (el) el.classList.toggle('hidden', t !== route.tab);
+    });
+
+    if (route.tab === 'data') renderDataTab(p);
+    if (route.tab === 'labs') renderLabsTab(p);
+    if (route.tab === 'imaging') renderImagingTab(p);
+  }
+
+  function factRow(k, v, emptyText) {
+    var val = (v === null || v === undefined || String(v).trim() === '')
+      ? '<span class="v empty-v">' + esc(emptyText || 'Not recorded') + '</span>'
+      : '<span class="v" dir="auto">' + esc(v) + '</span>';
+    return '<div class="fact"><span class="k">' + esc(k) + '</span>' + val + '</div>';
+  }
+
+  function renderDataTab(p) {
+    var el = $('#tab-data');
+    var labCount = p.labs.length;
+    var secOptions = state.sections.map(function (s) {
+      return '<option value="' + esc(s.id) + '"' + (s.id === p.sectionId ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+    }).join('');
+
+    el.innerHTML =
+      '<div class="fact-list">' +
+      factRow('Full name', p.name) +
+      factRow('Age', p.age ? p.age + ' yrs' : '') +
+      factRow('File number', p.fileNo) +
+      factRow('Admission date', p.admissionDate ? fmtDate(p.admissionDate) : '') +
+      '<div class="fact"><span class="k">Section</span><span class="v"><select class="input" id="move-section" style="min-height:40px;padding:6px 10px">' + secOptions + '</select></span></div>' +
+      factRow('Diagnosis', p.diagnosis) +
+      factRow('History', p.history) +
+      factRow('Past medical history', p.pmh) +
+      factRow('Notes', p.notes) +
+      '</div>' +
+      '<div class="divider"></div>' +
+      '<div class="btn-row">' +
+      '<button class="btn sec" id="btn-edit-patient">Edit details</button>' +
+      '<button class="btn soft" id="btn-quick-lab">+ Labs</button>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:10px">' +
+      (labCount ? (labCount === 1 ? '1 lab day' : labCount + ' lab days') : 'No labs yet') +
+      (p.images.length ? ' · Imaging: ' + (p.images.length === 1 ? '1 image' : p.images.length + ' images') : '') + '</div>';
+
+    var mv = $('#move-section', el);
+    if (mv) mv.addEventListener('change', function () {
+      p.sectionId = mv.value;
+      saveState();
+      toast('Moved to ' + sectionName(p.sectionId));
+      renderPatient();
+    });
+    $('#btn-edit-patient', el).addEventListener('click', function () {
+      go({ view: 'form', formPatientId: p.id });
+    });
+    $('#btn-quick-lab', el).addEventListener('click', function () {
+      openLabForm(p, null);
+    });
+  }
+
+  /* ------------------------------ labs tab ------------------------------ */
+  function sparkline(values) {
+    var pts = values.filter(function (v) { return v !== null; });
+    if (pts.length < 2) return '';
+    var min = Math.min.apply(null, pts), max = Math.max.apply(null, pts);
+    var span = (max - min) || 1;
+    var W = 62, H = 18, pad = 2;
+    var step = (W - pad * 2) / (pts.length - 1);
+    var d = '';
+    pts.forEach(function (v, i) {
+      var x = pad + i * step;
+      var y = H - pad - ((v - min) / span) * (H - pad * 2);
+      d += (i ? ' L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    });
+    var lastX = pad + (pts.length - 1) * step;
+    var lastY = H - pad - ((pts[pts.length - 1] - min) / span) * (H - pad * 2);
+    var rising = pts[pts.length - 1] >= pts[0];
+    var col = rising ? '#b3261e' : '#1a56b3';
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true">' +
+      '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" opacity=".85"/>' +
+      '<circle cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="2.2" fill="' + col + '"/>' +
+      '</svg>';
+  }
+
+  function renderLabsTab(p) {
+    var el = $('#tab-labs');
+    var labs = sortedLabs(p);
+    if (!labs.length) {
+      el.innerHTML =
+        '<div class="matrix-empty">No labs for this patient yet.<br>Add a day and each test gets a row with the dates side by side.</div>' +
+        '<button class="btn block" id="btn-add-lab" style="margin-top:6px">+ Add lab day</button>';
+      $('#btn-add-lab', el).addEventListener('click', function () { openLabForm(p, null); });
+      return;
+    }
+
+    /* Oldest first: dates run left to right so the newest sits at the right. */
+    var cols = labs.slice();
+
+    var head = '<tr><th class="namecol">Test</th>';
+    cols.forEach(function (l) {
+      head += '<th><button class="datebtn" data-date="' + esc(l.date) + '">' + esc(fmtShort(l.date)) +
+        '<small>' + esc(fmtDate(l.date).replace(/ \d{4}$/, '')) + '</small></button></th>';
+    });
+    head += '</tr>';
+
+    var body = '';
+    p.tests.forEach(function (t) {
+      var raws = cols.map(function (l) { return rawOf(l, t.id); });
+      var series = raws.map(function (r) { return r === null ? null : Number(r); });
+      var chrono = series;
+      body += '<tr><td class="namecol"><span class="tname">' + esc(t.name) + '</span>' +
+        (t.unit ? '<span class="tunit">' + esc(t.unit) + '</span>' : '') +
+        sparkline(chrono) + '</td>';
+      series.forEach(function (v, i) {
+        var older = i > 0 ? series[i - 1] : null;
+        var cellCls = 'cell' + (v !== null ? ' has-val' : '');
+        var inner = '';
+        if (v === null) {
+          inner = '';
+        } else {
+          var abn = (t.min !== null && t.min !== '' && v < Number(t.min)) || (t.max !== null && t.max !== '' && v > Number(t.max));
+          var shown = raws[i] === null ? fmtNum(v) : String(raws[i]);
+          inner = '<span class="val' + (abn ? ' abn' : '') + '">' + esc(shown) + '</span>';
+          if (older !== null) {
+            var diff = v - older;
+            if (Math.abs(diff) < 1e-9) inner += '<span class="arrow flat">—</span>';
+            else if (diff > 0) inner += '<span class="arrow up" title="up ' + esc(fmtNum(diff)) + '">▲ ' + esc(fmtNum(Math.abs(diff))) + '</span>';
+            else inner += '<span class="arrow down" title="down ' + esc(fmtNum(Math.abs(diff))) + '">▼ ' + esc(fmtNum(Math.abs(diff))) + '</span>';
+          }
+        }
+        body += '<td class="' + cellCls + '">' + inner + '</td>';
+      });
+      body += '</tr>';
+    });
+
+    el.innerHTML =
+      '<div class="matrix-wrap"><table class="matrix"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+      '<div class="legend">' +
+      '<span><b style="color:#b3261e">▲</b> up on the previous day</span>' +
+      '<span><b style="color:#1a56b3">▼</b> down</span>' +
+      '<span><b style="background:#fff3d4;color:#7a4d00;border-radius:4px;padding:0 4px">value</b> outside the typical adult range</span>' +
+      '</div>' +
+      '<div class="btn-row" style="margin-top:14px">' +
+      '<button class="btn" id="btn-add-lab">+ New lab day</button>' +
+      '<button class="btn sec" id="btn-manage-tests">Manage tests</button>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:10px">Tap a date at the top to edit or delete that day. Swipe the table sideways when there are many dates. Shaded values are outside a typical adult range — check against your lab.</div>';
+
+    var wrap = $('.matrix-wrap', el);
+    if (wrap && wrap.scrollWidth > wrap.clientWidth + 4) wrap.scrollLeft = wrap.scrollWidth;
+
+    $$('.datebtn', el).forEach(function (b) {
+      b.addEventListener('click', function () { openLabForm(p, b.getAttribute('data-date')); });
+    });
+    $('#btn-add-lab', el).addEventListener('click', function () { openLabForm(p, null); });
+    $('#btn-manage-tests', el).addEventListener('click', function () { openManageTests(p); });
+  }
+
+  function openManageTests(p) {
+    var rows = p.tests.map(function (t, i) {
+      return '<div class="row"><div class="grow"><div class="t">' + esc(t.name) + '</div>' +
+        '<div class="d">' + esc(t.label || '') + (t.unit ? ' — ' + esc(t.unit) : '') + '</div></div>' +
+        '<button class="btn danger-ghost sm" data-del-test="' + esc(t.id) + '">Delete</button></div>';
+    }).join('');
+    openModal({
+      title: 'Manage tests',
+      html: '<div style="margin-top:8px">' + rows + '</div>' +
+        '<div class="hint" style="margin-top:10px">Removing a test only hides it from the table; values stay stored if you add it back.</div>',
+      buttons: [{ label: 'Done', className: 'sec', onClick: function () { closeModal(); renderPatient(); } }],
+      onOpen: function (root) {
+        $$('[data-del-test]', root).forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-del-test');
+            p.tests = p.tests.filter(function (t) { return t.id !== id; });
+            saveState();
+            closeModal();
+            openManageTests(p);
+          });
+        });
+      }
+    });
+  }
+
+  /* ------------------------------ lab day form ------------------------------ */
+  function openLabForm(p, date) {
+    /* Adding a day that already has labs edits that day instead of stacking a
+       second entry on it, so nothing recorded is lost. */
+    if (!date) {
+      var todays = p.labs.filter(function (l) { return l.date === todayISO(); })[0];
+      if (todays) date = todays.date;
+    }
+    var existing = date ? p.labs.filter(function (l) { return l.date === date; })[0] : null;
+    var values = {};
+    if (existing) { Object.keys(existing.values || {}).forEach(function (k) { values[k] = existing.values[k]; }); }
+    route.labDraft = { patientId: p.id, date: existing ? existing.date : todayISO(), values: values, editingDate: existing ? existing.date : null };
+    go({ view: 'labform', patientId: p.id });
+  }
+
+  function lastValueFor(p, testId, exceptDate) {
+    var labs = sortedLabs(p).filter(function (l) { return l.date !== exceptDate; });
+    for (var i = labs.length - 1; i >= 0; i--) {
+      var v = rawOf(labs[i], testId);
+      if (v !== null) return { value: v, date: labs[i].date };
+    }
+    return null;
+  }
+
+  function renderLabForm() {
+    var p = getPatient(route.patientId);
+    var draft = route.labDraft;
+    if (!p || !draft) { go({ view: 'list' }, true); return; }
+
+    $('#labform-title').textContent = draft.editingDate ? 'Edit lab day' : 'Add lab day';
+    $('#labform-sub').textContent = p.name + ' • ' + fmtDate(draft.date);
+    $('#lab-date').value = draft.date;
+
+    var html = '';
+    p.tests.forEach(function (t) {
+      var raw = draft.values[t.id];
+      var shown = (raw === undefined || raw === null) ? '' : raw;
+      var last = lastValueFor(p, t.id, draft.editingDate || draft.date);
+      html += '<div class="labfield">' +
+        '<div class="lbl"><span class="n">' + esc(t.name) + (t.unit ? ' <span class="u unit">' + esc(t.unit) + '</span>' : '') + '</span>' +
+        (t.label ? '<span class="u">' + esc(t.label) + '</span>' : '') +
+        (last ? '<span class="last">Last <bdi>' + esc(String(last.value)) + '</bdi> — ' + esc(fmtShort(last.date)) + '</span>' : '') +
+        '</div>' +
+        '<input type="text" inputmode="decimal" data-test="' + esc(t.id) + '" value="' + esc(shown) + '" placeholder="—">' +
+        '</div>';
+    });
+    $('#lab-fields').innerHTML = html;
+    $('#lab-count').textContent = p.tests.length + ' tests';
+    $('#btn-delete-lab').classList.toggle('hidden', !draft.editingDate);
+
+    $$('#lab-fields input').forEach(function (inp) {
+      inp.addEventListener('input', function () { draft.values[inp.getAttribute('data-test')] = inp.value; });
+    });
+  }
+
+  function addTestToPanel(p, rawName) {
+    var name = (rawName || '').trim();
+    if (!name) { toast('Type the test name first', true); return; }
+    var match = DEFAULT_TESTS.filter(function (d) { return d.name.toLowerCase() === name.toLowerCase(); })[0];
+    var exists = p.tests.filter(function (t) { return t.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (exists) { toast('That test is already on the list', true); return; }
+    var t = match ? makeTest(match) : { id: uid('t'), name: name, label: '', unit: '', min: null, max: null };
+    p.tests.push(t);
+    saveState();
+    var inp = $('#new-test-name');
+    if (inp) inp.value = '';
+    renderLabForm();
+    toast('Added ' + t.name);
+  }
+
+  function saveLabDay() {
+    var p = getPatient(route.patientId);
+    var draft = route.labDraft;
+    if (!p || !draft) return;
+    var date = $('#lab-date').value || draft.date;
+    if (!date) { toast('Pick a date', true); return; }
+    var values = {};
+    var filled = 0;
+    $$('#lab-fields input').forEach(function (inp) {
+      var id = inp.getAttribute('data-test');
+      var cleaned = cleanNumText(inp.value);
+      if (cleaned !== '') { values[id] = cleaned; filled++; }
+    });
+    if (!filled) { toast('No values — enter at least one', true); return; }
+    var sameDay = p.labs.filter(function (l) { return l.date === date; })[0];
+    var target = draft.editingDate ? p.labs.filter(function (l) { return l.date === draft.editingDate; })[0] : null;
+
+    var doSave = function () {
+      /* One entry per date: overwrite the day that already holds this date
+         instead of stacking a second entry on it. */
+      var clash = p.labs.filter(function (l) { return l.date === date; })[0];
+      if (clash) {
+        clash.values = values;
+        if (target && target.id !== clash.id) p.labs = p.labs.filter(function (l) { return l.id !== target.id; });
+      } else if (target) {
+        target.date = date;
+        target.values = values;
+      } else {
+        p.labs.push({ id: uid('l'), date: date, values: values });
+      }
+      saveState();
+      toast('Saved labs for ' + fmtDate(date));
+      go({ view: 'patient', patientId: p.id, tab: 'labs' }, true);
+    };
+
+    if (sameDay && (!target || sameDay.id !== target.id)) {
+      confirmDialog('That day already has labs', 'Labs are already saved for ' + esc(fmtDate(date)) + '. Overwrite them?', 'Overwrite', doSave, true);
+      return;
+    }
+    doSave();
+  }
+
+  function deleteLabDay() {
+    var p = getPatient(route.patientId);
+    var draft = route.labDraft;
+    if (!p || !draft || !draft.editingDate) return;
+    confirmDialog('Delete lab day', 'This deletes the labs for ' + esc(fmtDate(draft.editingDate)) + '.', 'Delete', function () {
+      p.labs = p.labs.filter(function (l) { return l.date !== draft.editingDate; });
+      saveState();
+      toast('Deleted');
+      go({ view: 'patient', patientId: p.id, tab: 'labs' }, true);
+    }, true);
+  }
+
+  /* =====================================================================
+     Imaging
+     ===================================================================== */
+  function getImage(id) { return DB.get(IMG_PREFIX + id); }
+
+  function renderImagingTab(p) {
+    var el = $('#tab-imaging');
+    var sorted = p.images.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var grid = sorted.length
+      ? '<div class="img-grid">' + sorted.map(function (im) {
+        return '<button class="img-tile" data-img="' + esc(im.id) + '">' +
+          '<img alt="' + esc(im.label || im.type || 'image') + '" data-src-img="' + esc(im.id) + '">' +
+          '<div class="cap"><b>' + esc(im.type || 'image') + '</b><span>' + esc(fmtShort(im.date)) + '</span></div>' +
+          '</button>';
+      }).join('') + '</div>'
+      : '<div class="matrix-empty">No images yet.<br>Photograph the X-ray, CT or Doppler with the camera and add it here.</div>';
+
+    el.innerHTML = grid +
+      '<button class="btn block" id="btn-add-img" style="margin-top:14px">+ Add image</button>' +
+      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to view it larger or delete it.</div>';
+
+    $$('[data-src-img]', el).forEach(function (img) {
+      var id = img.getAttribute('data-src-img');
+      getImage(id).then(function (data) { if (data) img.src = data; });
+    });
+    $$('.img-tile', el).forEach(function (b) {
+      b.addEventListener('click', function () { openViewer(p, b.getAttribute('data-img')); });
+    });
+    $('#btn-add-img', el).addEventListener('click', function () {
+      route.imageDraft = { patientId: p.id, dataUrl: null, w: 0, h: 0 };
+      go({ view: 'imgform', patientId: p.id });
+    });
+  }
+
+  function openViewer(p, imgId) {
+    var im = p.images.filter(function (x) { return x.id === imgId; })[0];
+    if (!im) return;
+    var root = $('#viewer-root');
+    root.innerHTML = '<div class="viewer">' +
+      '<div class="viewer-bar">' +
+      '<div class="grow"><div class="t">' + esc(im.type || 'image') + '</div>' +
+      '<div class="d">' + esc(fmtDate(im.date)) + (im.label ? ' • ' + esc(im.label) : '') + '</div></div>' +
+      '<button class="vbtn" data-close="1">Close</button>' +
+      '<button class="vbtn danger" data-del="1">Delete</button>' +
+      '</div>' +
+      '<div class="viewer-body"><img alt="" id="viewer-img"></div>' +
+      '</div>';
+    getImage(im.id).then(function (data) {
+      var img = $('#viewer-img');
+      if (img && data) img.src = data;
+    });
+    $('[data-close]', root).addEventListener('click', function () { root.innerHTML = ''; });
+    $('[data-del]', root).addEventListener('click', function () {
+      confirmDialog('Delete image', 'This removes the image from the phone for good.', 'Delete', function () {
+        p.images = p.images.filter(function (x) { return x.id !== im.id; });
+        DB.del(IMG_PREFIX + im.id);
+        saveState();
+        root.innerHTML = '';
+        toast('Deleted');
+        renderPatient();
+      }, true);
+    });
+  }
+
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = null;
+      try { url = URL.createObjectURL(file); } catch (e) { reject(new Error('Could not read the image')); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var maxDim = 1600;
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var scale = Math.min(1, maxDim / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale));
+          var c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          var dataUrl = c.toDataURL('image/jpeg', 0.72);
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          resolve({ dataUrl: dataUrl, w: w, h: h });
+        } catch (e) { reject(e); }
+      };
+      img.onerror = function () {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        reject(new Error('That file is not a readable image'));
+      };
+      img.src = url;
+    });
+  }
+
+  function renderImgForm() {
+    var p = getPatient(route.patientId);
+    var draft = route.imageDraft;
+    if (!p || !draft) { go({ view: 'list' }, true); return; }
+    $('#imgform-sub').textContent = p.name;
+    if (!$('#i-date').value) $('#i-date').value = todayISO();
+    var prev = $('#img-preview'), pimg = $('#img-preview-img');
+    if (draft.dataUrl) {
+      prev.classList.remove('hidden');
+      pimg.src = draft.dataUrl;
+    } else {
+      prev.classList.add('hidden');
+    }
+    var err = $('#img-error');
+    if (err) { err.textContent = ''; err.classList.add('hidden'); }
+  }
+
+  function handleImagePick(file) {
+    if (!file) return;
+    var err = $('#img-error');
+    compressImage(file).then(function (res) {
+      route.imageDraft.dataUrl = res.dataUrl;
+      route.imageDraft.w = res.w;
+      route.imageDraft.h = res.h;
+      renderImgForm();
+      toast('Image ready');
+    }).catch(function (e) {
+      if (err) { err.textContent = 'Could not read that image. Try another photo (JPG).'; err.classList.remove('hidden'); }
+    });
+  }
+
+  function saveImage() {
+    var p = getPatient(route.patientId);
+    var draft = route.imageDraft;
+    if (!p || !draft) return;
+    var err = $('#img-error');
+    if (!draft.dataUrl) {
+      if (err) { err.textContent = 'Choose an image first (camera or gallery).'; err.classList.remove('hidden'); }
+      return;
+    }
+    var im = {
+      id: uid('i'),
+      date: $('#i-date').value || todayISO(),
+      type: $('#i-type').value || 'Other',
+      label: ($('#i-label').value || '').trim(),
+      w: draft.w, h: draft.h
+    };
+    DB.set(IMG_PREFIX + im.id, draft.dataUrl).then(function () {
+      p.images.push(im);
+      return persistNow();
+    }).then(function () {
+      route.imageDraft = null;
+      toast('Image saved');
+      go({ view: 'patient', patientId: p.id, tab: 'imaging' }, true);
+    }).catch(function () {
+      if (err) { err.textContent = 'Not enough space on the phone for this image. Delete old images or export a backup.'; err.classList.remove('hidden'); }
+    });
+  }
+
+  /* =====================================================================
+     Settings
+     ===================================================================== */
+  function renderSettings() {
+    if (!state) return;
+    var mgr = $('#section-manager');
+    mgr.innerHTML = state.sections.map(function (s) {
+      var n = patientsInSection(s.id).length;
+      return '<div class="row"><div class="grow"><div class="t" dir="auto">' + esc(s.name) + '</div>' +
+        '<div class="d">' + (n ? n + (n === 1 ? ' patient' : ' patients') : 'No patients') + '</div></div>' +
+        '<button class="btn sec sm" data-rename="' + esc(s.id) + '">Rename</button>' +
+        '<button class="btn danger-ghost sm" data-delsec="' + esc(s.id) + '">Delete</button></div>';
+    }).join('');
+
+    $$('[data-rename]', mgr).forEach(function (b) {
+      b.addEventListener('click', function () { renameSection(b.getAttribute('data-rename')); });
+    });
+    $$('[data-delsec]', mgr).forEach(function (b) {
+      b.addEventListener('click', function () { deleteSection(b.getAttribute('data-delsec')); });
+    });
+
+    var imgCount = state.patients.reduce(function (a, p) { return a + p.images.length; }, 0);
+    var labCount = state.patients.reduce(function (a, p) { return a + p.labs.length; }, 0);
+    $('#counts-info').textContent = state.patients.length + (state.patients.length === 1 ? ' patient' : ' patients') +
+      ' • ' + labCount + (labCount === 1 ? ' lab day' : ' lab days') +
+      ' • ' + imgCount + (imgCount === 1 ? ' image' : ' images');
+    $('#storage-info').textContent = DB.mode() === 'mem'
+      ? 'Data will not survive closing the page. Export a backup now.'
+      : 'Data is stored on this phone (' + DB.modeLabel() + ').';
+    var tag = $('#storage-tag');
+    tag.textContent = DB.mode() === 'mem' ? 'Not saved' : 'Saved';
+    tag.className = 'tag' + (DB.mode() === 'mem' ? ' danger' : '');
+  }
+
+  function renameSection(id) {
+    var s = getSection(id);
+    if (!s) return;
+    openModal({
+      title: 'Rename section',
+      html: '<div class="field" style="margin-top:10px"><input class="input" id="rename-input" value="' + esc(s.name) + '"></div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Save', className: '', onClick: function (root) {
+          var v = ($('#rename-input', root).value || '').trim();
+          if (!v) { toast('That name is empty', true); return; }
+          s.name = v; saveState(); closeModal(); renderSettings(); toast('Renamed');
+        } }
+      ],
+      onOpen: function (root) { var i = $('#rename-input', root); if (i) i.focus(); }
+    });
+  }
+
+  function addSection() {
+    openModal({
+      title: 'New section',
+      html: '<div class="field" style="margin-top:10px"><input class="input" id="new-section-input" placeholder="Section name"></div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Add', className: '', onClick: function (root) {
+          var v = ($('#new-section-input', root).value || '').trim();
+          if (!v) { toast('Enter a section name', true); return; }
+          state.sections.push({ id: uid('s'), name: v });
+          saveState(); closeModal(); renderSettings(); toast('Section added');
+        } }
+      ],
+      onOpen: function (root) { var i = $('#new-section-input', root); if (i) i.focus(); }
+    });
+  }
+
+  function deleteSection(id) {
+    var s = getSection(id);
+    if (!s) return;
+    if (state.sections.length <= 1) { toast('Keep at least one section', true); return; }
+    var inSec = patientsInSection(id);
+    var others = state.sections.filter(function (x) { return x.id !== id; });
+    if (!inSec.length) {
+      confirmDialog('Delete section', 'This deletes the section “' + esc(s.name) + '”.', 'Delete', function () {
+        state.sections = others; saveState(); renderSettings(); toast('Section deleted');
+      }, true);
+      return;
+    }
+    var opts = others.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('');
+    openModal({
+      title: 'This section has patients',
+      body: 'The section “' + esc(s.name) + '” holds ' + inSec.length + (inSec.length === 1 ? ' patient' : ' patients') + '. Where should they go first?',
+      html: '<div class="field" style="margin-top:10px"><select class="input" id="move-target">' + opts + '</select></div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Move and delete', className: 'danger', onClick: function (root) {
+          var to = $('#move-target', root).value;
+          inSec.forEach(function (p) { p.sectionId = to; });
+          state.sections = state.sections.filter(function (x) { return x.id !== id; });
+          saveState(); closeModal(); renderSettings(); toast('Moved, section deleted');
+        } }
+      ]
+    });
+  }
+
+  /* ------------------------------ backup ------------------------------ */
+  function buildBackup() {
+    var images = {};
+    var tasks = [];
+    state.patients.forEach(function (p) {
+      p.images.forEach(function (im) {
+        tasks.push(getImage(im.id).then(function (data) { if (data) images[im.id] = data; }));
+      });
+    });
+    return Promise.all(tasks).then(function () {
+      return {
+        app: 'vascular-patient-tracker',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        state: state,
+        images: images
+      };
+    });
+  }
+
+  function downloadText(filename, text) {
+    var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename; a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} a.remove(); }, 2000);
+  }
+
+  function exportBackup() {
+    var btn = $('#btn-export');
+    if (btn) { btn.disabled = true; btn.textContent = 'Preparing backup…'; }
+    buildBackup().then(function (data) {
+      var text = JSON.stringify(data);
+      var name = 'backup-' + todayISO() + '.json';
+      try {
+        downloadText(name, text);
+        toast('Backup saved to Downloads');
+        var hint = $('#export-hint');
+        if (hint) hint.textContent = 'Last export: ' + fmtDate(todayISO()) + ' — file size ' + Math.round(text.length / 1024) + ' KB.';
+      } catch (e) {
+        openModal({
+          title: 'Copy the backup yourself',
+          body: 'Downloading does not work in this browser. Select all the text, copy it and keep it somewhere safe.',
+          html: '<textarea class="input" style="min-height:180px;direction:ltr" id="backup-text">' + esc(text) + '</textarea>',
+          buttons: [{ label: 'Done', className: 'sec', onClick: function () { closeModal(); } }]
+        });
+      }
+    }).catch(function () {
+      toast('Export failed — try again', true);
+    }).then(function () {
+      if (btn) { btn.disabled = false; btn.textContent = 'Export backup (JSON)'; }
+    });
+  }
+
+  function applyImported(data, fileName) {
+    if (!data || typeof data !== 'object' || !data.state || !Array.isArray(data.state.patients)) {
+      toast('That file is not a backup from this app', true);
+      return;
+    }
+    var pCount = data.state.patients.length;
+    confirmDialog('Import backup',
+      'This file holds ' + pCount + (pCount === 1 ? ' patient' : ' patients') + (fileName ? ' from ' + esc(fileName) : '') + '. Importing replaces everything on this phone. Continue?',
+      'Import', function () {
+        DB.clearAll().then(function () {
+          state = normalizeState(data.state);
+          var imgs = data.images || {};
+          var tasks = Object.keys(imgs).map(function (k) { return DB.set(IMG_PREFIX + k, imgs[k]); });
+          return Promise.all(tasks);
+        }).then(function () {
+          return persistNow();
+        }).then(function () {
+          toast('Imported ' + pCount + ' patients');
+          go({ view: 'list', filterSection: 'all' }, true);
+        }).catch(function () { toast('Import failed', true); });
+      }, true);
+  }
+
+  function importFromFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data = null;
+      try { data = JSON.parse(String(reader.result)); } catch (e) { toast('That file is not valid JSON', true); return; }
+      applyImported(data, file.name);
+    };
+    reader.onerror = function () { toast('Could not read the file', true); };
+    reader.readAsText(file);
+  }
+
+  function importFromText() {
+    openModal({
+      title: 'Import by paste',
+      body: 'Paste the backup text here.',
+      html: '<textarea class="input" style="min-height:160px;direction:ltr" id="paste-json" placeholder="{ ... }"></textarea>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Import', className: '', onClick: function (root) {
+          var txt = $('#paste-json', root).value || '';
+          var data = null;
+          try { data = JSON.parse(txt); } catch (e) { toast('That text is not valid JSON', true); return; }
+          closeModal();
+          applyImported(data, '');
+        } }
+      ]
+    });
+  }
+
+  function wipeAll() {
+    openModal({
+      title: 'Delete all data',
+      body: 'This removes every patient, lab result and image from the phone. It cannot be undone.',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Delete everything', className: 'danger', onClick: function () {
+          DB.clearAll().then(function () {
+            state = normalizeState(blankState());
+            return persistNow();
+          }).then(function () {
+            closeModal();
+            toast('Everything deleted');
+            go({ view: 'list', filterSection: 'all' }, true);
+          });
+        } }
+      ]
+    });
+  }
+
+  /* =====================================================================
+     Wiring
+     ===================================================================== */
+  function wire() {
+    $('#btn-new-patient').addEventListener('click', function () {
+      go({ view: 'form', formPatientId: null });
+    });
+    $('#btn-settings').addEventListener('click', function () { go({ view: 'settings' }); });
+    $('#patient-form').addEventListener('submit', submitPatientForm);
+
+    var search = $('#search');
+    var searchTimer = null;
+    search.addEventListener('input', function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        route.search = search.value;
+        renderList();
+      }, 160);
+    });
+
+    $$('[data-nav="back"]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (history.length > 1) history.back();
+        else go({ view: 'list' }, true);
+      });
+    });
+
+    $$('#ptabs button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        go({ tab: b.getAttribute('data-tab'), view: 'patient' }, true);
+      });
+    });
+
+    $('#btn-patient-menu').addEventListener('click', function () {
+      var p = getPatient(route.patientId);
+      if (!p) return;
+      openModal({
+        title: p.name,
+        html: '<div style="margin-top:6px">' +
+          '<button class="btn sec block" data-m="edit" style="margin-bottom:9px">Edit details</button>' +
+          '<button class="btn sec block" data-m="lab" style="margin-bottom:9px">Add lab day</button>' +
+          '<button class="btn sec block" data-m="img" style="margin-bottom:9px">Add image</button>' +
+          '<button class="btn danger-ghost block" data-m="del">Delete patient</button>' +
+          '</div>',
+        buttons: [{ label: 'Close', className: 'sec', onClick: function () { closeModal(); } }],
+        onOpen: function (root) {
+          $('[data-m="edit"]', root).addEventListener('click', function () { closeModal(); go({ view: 'form', formPatientId: p.id }); });
+          $('[data-m="lab"]', root).addEventListener('click', function () { closeModal(); openLabForm(p, null); });
+          $('[data-m="img"]', root).addEventListener('click', function () {
+            closeModal();
+            route.imageDraft = { patientId: p.id, dataUrl: null, w: 0, h: 0 };
+            go({ view: 'imgform', patientId: p.id });
+          });
+          $('[data-m="del"]', root).addEventListener('click', function () {
+            closeModal();
+            confirmDialog('Delete patient', 'This deletes “' + esc(p.name) + '”, with all their labs and images.', 'Delete patient', function () {
+              p.images.forEach(function (im) { DB.del(IMG_PREFIX + im.id); });
+              state.patients = state.patients.filter(function (x) { return x.id !== p.id; });
+              saveState();
+              toast('Patient deleted');
+              go({ view: 'list' }, true);
+            }, true);
+          });
+        }
+      });
+    });
+
+    $('#btn-add-test').addEventListener('click', function () {
+      var p = getPatient(route.patientId);
+      if (p) addTestToPanel(p, $('#new-test-name').value);
+    });
+    $('#new-test-name').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); $('#btn-add-test').click(); }
+    });
+    $('#btn-save-lab').addEventListener('click', saveLabDay);
+    $('#btn-delete-lab').addEventListener('click', deleteLabDay);
+    $('#lab-date').addEventListener('change', function () {
+      var draft = route.labDraft;
+      if (!draft) return;
+      var p = getPatient(route.patientId);
+      var newDate = $('#lab-date').value;
+      draft.date = newDate;
+      var existing = p ? p.labs.filter(function (l) { return l.date === newDate; })[0] : null;
+      if (existing && existing.date !== draft.editingDate) {
+        draft.editingDate = existing.date;
+        draft.values = Object.assign({}, existing.values);
+        renderLabForm();
+        toast('Loaded what is already saved for ' + fmtDate(newDate));
+        return;
+      }
+      $('#labform-sub').textContent = (p ? p.name : '') + ' • ' + fmtDate(draft.date);
+    });
+
+    $('#i-file').addEventListener('change', function (e) { handleImagePick(e.target.files && e.target.files[0]); });
+    $('#i-camera').addEventListener('change', function (e) { handleImagePick(e.target.files && e.target.files[0]); });
+    $('#btn-i-camera').addEventListener('click', function () { $('#i-camera').click(); });
+    $('#btn-save-img').addEventListener('click', saveImage);
+
+    $('#btn-add-section').addEventListener('click', addSection);
+    $('#btn-export').addEventListener('click', exportBackup);
+    $('#btn-import').addEventListener('click', function () { $('#import-file').click(); });
+    $('#import-file').addEventListener('change', function (e) { importFromFile(e.target.files && e.target.files[0]); });
+    $('#btn-import-text').addEventListener('click', importFromText);
+    $('#btn-wipe').addEventListener('click', wipeAll);
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') persistNow();
+    });
+    window.addEventListener('pagehide', function () { persistNow(); });
+  }
+
+  /* ------------------------------ storage banner ------------------------------ */
+  function showStorageBanner() {
+    var el = $('#storage-banner');
+    if (!el) return;
+    if (DB.mode() === 'mem') {
+      el.innerHTML = '<div class="banner"><b>Warning:</b> This browser blocks storage on the device, so anything you enter is lost when the page closes. Open the file in Chrome rather than a document viewer, and export a backup now.</div>';
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
+  /* =====================================================================
+     Boot
+     ===================================================================== */
+  function boot() {
+    return DB.init().then(function () {
+      return loadState();
+    }).then(function () {
+      wire();
+      showStorageBanner();
+      var initial = { view: 'list', patientId: null, tab: 'data', filterSection: 'all', search: '' };
+      try { history.replaceState(initial, ''); } catch (e) {}
+      applyRoute(initial);
+      if (window.__vt && window.__vt.runSelfTest) window.__vt.runSelfTest();
+    }).catch(function (e) {
+      var el = $('#storage-banner');
+      if (el) {
+        el.innerHTML = '<div class="banner"><b>Something went wrong starting up.</b> Close the page and open it again in Chrome.</div>';
+        el.classList.remove('hidden');
+      }
+    });
+  }
+
+  window.__vt = {
+    ready: false,
+    state: function () { return state; },
+    boot: boot,
+    // internals used by the self-test harness and the parent agent
+    api: {
+      getPatient: getPatient, patientsInSection: patientsInSection, renderList: renderList,
+      renderPatient: renderPatient, openLabForm: openLabForm, saveLabDay: saveLabDay,
+      renderLabsTab: renderLabsTab, buildBackup: buildBackup, applyImported: applyImported,
+      persistNow: persistNow, loadState: loadState, DB: DB, uid: uid, todayISO: todayISO,
+      isoOf: isoOf, blankState: blankState, normalizeState: normalizeState, saveState: saveState,
+      route: function () { return route; }, go: go, getSection: getSection, fmtDate: fmtDate
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { boot().then(function () { window.__vt.ready = true; }); });
+  } else {
+    boot().then(function () { window.__vt.ready = true; });
+  }
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>

@@ -82,16 +82,24 @@ bdi{unicode-bidi:isolate}
 .input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(13,110,107,.12)}
 textarea.input{min-height:84px;resize:vertical;line-height:1.6}
 input[type=search]{-webkit-appearance:none;appearance:none}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chip{
-  flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
-  padding:8px 14px;border-radius:999px;background:var(--card);border:1.5px solid var(--line);
-  font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;
+/* ---------- sections grid ---------- */
+.secgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:14px}
+.seccard{
+  display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-height:98px;
+  padding:14px;text-align:start;background:var(--card);border:1.5px solid var(--line);
+  border-radius:var(--radius);box-shadow:var(--shadow);
 }
-.chip .count{font-size:12px;font-weight:700;color:var(--muted);background:var(--bg);border-radius:999px;padding:0 7px;min-width:22px;text-align:center}
-.chip.on{background:var(--primary);border-color:var(--primary);color:#fff}
-.chip.on .count{background:rgba(255,255,255,.22);color:#fff}
+.seccard:active{border-color:var(--primary);transform:scale(.985)}
+.seccard .sc-name{font-size:15px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.seccard .sc-count{display:flex;align-items:baseline;gap:5px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.seccard .sc-num{font-size:21px;font-weight:800;line-height:1;color:var(--primary);font-variant-numeric:tabular-nums}
+.seccard.all{
+  grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;
+  min-height:0;padding:14px 16px;background:var(--primary-soft);border-color:transparent;box-shadow:none;
+}
+.seccard.all .sc-name{font-size:16px;color:var(--primary)}
+.seccard.all .sc-count{color:var(--primary);opacity:.9}
+.seccard.all .sc-num{font-size:22px;color:var(--primary)}
 
 /* ---------- patient list ---------- */
 .list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
@@ -294,13 +302,27 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     <button class="appbar-btn icon" id="btn-settings" aria-label="Settings">⋯</button>
   </header>
   <div class="pad">
-    <div class="search-wrap">
-      <input id="search" dir="auto" class="input" type="search" placeholder="Search by name or file number" autocomplete="off" enterkeyhint="search">
-    </div>
-    <div class="chips" id="section-chips"></div>
+    <div class="secgrid" id="section-grid"></div>
   </div>
-  <div class="pad"><div class="list" id="patient-list"></div></div>
   <button class="fab" id="btn-new-patient"><span class="fab-plus">+</span> New patient</button>
+</section>
+
+<!-- ================= SECTION ================= -->
+<section class="view" id="view-section">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title" id="sec-title" dir="auto">Section</h1>
+      <div class="appbar-sub" id="sec-sub"></div>
+    </div>
+  </header>
+  <div class="pad">
+    <div class="search-wrap">
+      <input id="sec-search" dir="auto" class="input" type="search" placeholder="Search in this section" autocomplete="off" enterkeyhint="search">
+    </div>
+  </div>
+  <div class="pad"><div class="list" id="sec-patient-list"></div></div>
+  <button class="fab" id="btn-sec-new-patient"><span class="fab-plus">+</span> New patient</button>
 </section>
 
 <!-- ================= PATIENT FORM ================= -->
@@ -969,7 +991,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
   /* ------------------------------ router ------------------------------ */
-  var route = { view: 'list', patientId: null, tab: 'data', labDate: null, labDraft: null, imageDraft: null, formPatientId: null, filterSection: 'all', search: '' };
+  var route = { view: 'list', patientId: null, tab: 'data', labDate: null, labDraft: null, imageDraft: null, formPatientId: null, sectionId: null, search: '' };
 
   function applyRoute(r) {
     var v = r && r.view ? r.view : 'list';
@@ -978,6 +1000,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var el = $('#view-' + v);
     if (el) el.classList.add('active');
     if (v === 'list') renderList();
+    if (v === 'section') renderSection();
     if (v === 'form') renderForm();
     if (v === 'patient') renderPatient();
     if (v === 'labform') renderLabForm();
@@ -1075,53 +1098,66 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
   function renderList() {
-    var chips = $('#section-chips');
-    if (!chips || !state) return;
+    var grid = $('#section-grid');
+    if (!grid || !state) return;
     var total = state.patients.length;
-    var chipHtml = '<button class="chip' + (route.filterSection === 'all' ? ' on' : '') + '" data-sec="all">All <span class="count">' + total + '</span></button>';
+    var html = '<button class="seccard all" data-sec="all">' +
+      '<span class="sc-name">All patients</span>' +
+      '<span class="sc-count"><b class="sc-num">' + total + '</b> ' + (total === 1 ? 'patient' : 'patients') + '</span>' +
+      '</button>';
     state.sections.forEach(function (s) {
       var n = patientsInSection(s.id).length;
-      chipHtml += '<button class="chip' + (route.filterSection === s.id ? ' on' : '') + '" data-sec="' + esc(s.id) + '"><span dir="auto">' + esc(s.name) + '</span> <span class="count">' + n + '</span></button>';
+      html += '<button class="seccard" data-sec="' + esc(s.id) + '">' +
+        '<span class="sc-name" dir="auto">' + esc(s.name) + '</span>' +
+        '<span class="sc-count"><b class="sc-num">' + n + '</b> ' + (n === 1 ? 'patient' : 'patients') + '</span>' +
+        '</button>';
     });
-    chips.innerHTML = chipHtml;
-    $$('.chip', chips).forEach(function (b) {
+    if (!total) {
+      html += '<div class="empty" style="grid-column:1/-1;padding:28px 8px"><div class="big">👤</div><p>No patients yet.<br>Tap “New patient” to start.</p></div>';
+    }
+    grid.innerHTML = html;
+    $$('.seccard', grid).forEach(function (b) {
       b.addEventListener('click', function () {
-        route.filterSection = b.getAttribute('data-sec');
-        renderList();
+        var id = b.getAttribute('data-sec');
+        go({ view: 'section', sectionId: id === 'all' ? null : id, search: '' });
       });
     });
+  }
 
-    var list = $('#patient-list');
+  /* =====================================================================
+     One section
+     ===================================================================== */
+  function renderSection() {
+    if (!state) return;
+    var sec = route.sectionId ? getSection(route.sectionId) : null;
+    if (!sec) route.sectionId = null;
+    var isAll = !sec;
+    var pool = isAll ? state.patients.slice() : patientsInSection(sec.id);
     var q = (route.search || '').trim().toLowerCase();
-    var html = '';
+    var shown = pool.filter(function (p) { return matchesSearch(p, q); });
+    shown.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
 
-    if (!state.patients.length) {
-      list.innerHTML = '<div class="empty"><div class="big">👤</div><p>No patients yet.<br>Tap “New patient” to start.</p></div>';
+    var title = $('#sec-title');
+    if (title) { title.textContent = isAll ? 'All patients' : sec.name; }
+    var sub = $('#sec-sub');
+    if (sub) {
+      var bits = [pool.length === 1 ? '1 patient' : pool.length + ' patients'];
+      if (q) bits.push(shown.length === 1 ? '1 match' : shown.length + ' matches');
+      sub.textContent = bits.join(' • ');
+    }
+    var inp = $('#sec-search');
+    if (inp && inp.value !== (route.search || '')) inp.value = route.search || '';
+
+    var list = $('#sec-patient-list');
+    if (!list) return;
+    if (!shown.length) {
+      var msg = q
+        ? 'No patients here match that search.'
+        : (isAll ? 'No patients yet.<br>Tap “New patient” to start.' : 'No patients in this section yet.<br>Tap “New patient” to add one.');
+      list.innerHTML = '<div class="empty"><div class="big">👤</div><p>' + msg + '</p></div>';
       return;
     }
-
-    var pool = state.patients.filter(function (p) { return matchesSearch(p, q); });
-
-    if (route.filterSection !== 'all') {
-      pool = pool.filter(function (p) { return p.sectionId === route.filterSection; });
-      pool.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
-      html = pool.length
-        ? pool.map(patientCard).join('')
-        : '<div class="empty"><p>No patients in this section' + (q ? ' matching the search' : '') + '.</p></div>';
-    } else {
-      state.sections.forEach(function (s) {
-        var inSec = pool.filter(function (p) { return p.sectionId === s.id; });
-        if (!inSec.length) return;
-        inSec.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
-        html += '<div class="section-title"><span>' + esc(s.name) + '</span><span class="small muted">' + inSec.length + '</span></div>';
-        html += inSec.map(patientCard).join('');
-      });
-      var orphan = pool.filter(function (p) { return !state.sections.some(function (s) { return s.id === p.sectionId; }); });
-      if (orphan.length) html += orphan.map(patientCard).join('');
-      if (!html) html = '<div class="empty"><p>Nothing matches that search.</p></div>';
-    }
-
-    list.innerHTML = html;
+    list.innerHTML = shown.map(patientCard).join('');
     $$('.pcard', list).forEach(function (b) {
       b.addEventListener('click', function () {
         go({ view: 'patient', patientId: b.getAttribute('data-pid'), tab: 'data' });
@@ -1151,7 +1187,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     $('#f-history').value = p ? p.history : '';
     $('#f-pmh').value = p ? p.pmh : '';
     $('#f-notes').value = p ? p.notes : '';
-    var defaultSec = route.filterSection !== 'all' ? route.filterSection : (state.sections[0] && state.sections[0].id);
+    var defaultSec = route.sectionId || (state.sections[0] && state.sections[0].id);
     fillSectionSelect($('#f-section'), p ? p.sectionId : defaultSec);
     var err = $('#form-error');
     if (err) { err.textContent = ''; err.classList.add('hidden'); }
@@ -1846,7 +1882,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           return persistNow();
         }).then(function () {
           toast('Imported ' + pCount + ' patients');
-          go({ view: 'list', filterSection: 'all' }, true);
+          go({ view: 'list', sectionId: null, search: '' }, true);
         }).catch(function () { toast('Import failed', true); });
       }, true);
   }
@@ -1894,7 +1930,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           }).then(function () {
             closeModal();
             toast('Everything deleted');
-            go({ view: 'list', filterSection: 'all' }, true);
+            go({ view: 'list', sectionId: null, search: '' }, true);
           });
         } }
       ]
@@ -1905,19 +1941,20 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
      Wiring
      ===================================================================== */
   function wire() {
-    $('#btn-new-patient').addEventListener('click', function () {
-      go({ view: 'form', formPatientId: null });
+    ['#btn-new-patient', '#btn-sec-new-patient'].forEach(function (sel) {
+      var b = $(sel);
+      if (b) b.addEventListener('click', function () { go({ view: 'form', formPatientId: null }); });
     });
     $('#btn-settings').addEventListener('click', function () { go({ view: 'settings' }); });
     $('#patient-form').addEventListener('submit', submitPatientForm);
 
-    var search = $('#search');
+    var secSearch = $('#sec-search');
     var searchTimer = null;
-    search.addEventListener('input', function () {
+    if (secSearch) secSearch.addEventListener('input', function () {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(function () {
-        route.search = search.value;
-        renderList();
+        route.search = secSearch.value;
+        renderSection();
       }, 160);
     });
 
@@ -2033,7 +2070,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }).then(function () {
       wire();
       showStorageBanner();
-      var initial = { view: 'list', patientId: null, tab: 'data', filterSection: 'all', search: '' };
+      var initial = { view: 'list', patientId: null, tab: 'data', sectionId: null, search: '' };
       try { history.replaceState(initial, ''); } catch (e) {}
       applyRoute(initial);
       if (window.__vt && window.__vt.runSelfTest) window.__vt.runSelfTest();
@@ -2052,7 +2089,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     boot: boot,
     // internals used by the self-test harness and the parent agent
     api: {
-      getPatient: getPatient, patientsInSection: patientsInSection, renderList: renderList,
+      getPatient: getPatient, patientsInSection: patientsInSection, renderList: renderList, renderSection: renderSection,
       renderPatient: renderPatient, openLabForm: openLabForm, saveLabDay: saveLabDay,
       renderLabsTab: renderLabsTab, buildBackup: buildBackup, applyImported: applyImported,
       persistNow: persistNow, loadState: loadState, DB: DB, uid: uid, todayISO: todayISO,

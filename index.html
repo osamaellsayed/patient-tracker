@@ -828,7 +828,76 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   })();
 
   /* ------------------------------ defaults ------------------------------ */
-  var DEFAULT_SECTIONS = ['Vascular', 'Clean', 'Scattered', 'Other'];
+  var DEFAULT_SECTIONS = ['CLEAN', 'SEPTIC', 'PRIVATE 7', 'ICU FIFTH FLOOR', 'SICU', 'OTHER'];
+
+  /* Sections were renamed on 18 Dec 2026. A phone that still holds the old section
+     list keeps every patient: each one moves to the new section that replaced the
+     one it was filed under. Runs on every load and on every import, and changes
+     nothing the second time. */
+  var LEGACY_SECTION_MAP = { Vascular: 'SEPTIC', Clean: 'CLEAN', Scattered: 'OTHER', Other: 'OTHER' };
+
+  /* The section that replaces an old one, or null when the name is already one of
+     the six (those are left exactly as they are). */
+  function legacyTargetFor(key) {
+    if (key === null || key === undefined) return null;
+    var k = String(key).trim();
+    if (!k) return null;
+    for (var i = 0; i < DEFAULT_SECTIONS.length; i++) if (DEFAULT_SECTIONS[i] === k) return null;
+    if (Object.prototype.hasOwnProperty.call(LEGACY_SECTION_MAP, k)) return LEGACY_SECTION_MAP[k];
+    var lower = k.toLowerCase();
+    for (var name in LEGACY_SECTION_MAP) {
+      if (Object.prototype.hasOwnProperty.call(LEGACY_SECTION_MAP, name) && name.toLowerCase() === lower) return LEGACY_SECTION_MAP[name];
+    }
+    return null;
+  }
+
+  function sectionNamed(list, name) {
+    var want = String(name).trim().toLowerCase();
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].name || '').trim().toLowerCase() === want) return list[i];
+    }
+    return null;
+  }
+
+  function migrateSections(st) {
+    if (!st || !Array.isArray(st.sections) || !Array.isArray(st.patients)) return st;
+
+    var byId = {};
+    st.sections.forEach(function (s) { byId[s.id] = s; });
+
+    /* Where each retired section sends its patients. */
+    var moved = {};
+    var touched = false;
+    st.sections.forEach(function (s) {
+      var t = legacyTargetFor(s.name);
+      if (t) { moved[s.id] = t; touched = true; }
+    });
+    st.patients.forEach(function (p) {
+      if (p.sectionId && !byId[p.sectionId]) {
+        var t = legacyTargetFor(p.sectionId);
+        if (t) { moved[p.sectionId] = t; touched = true; }
+      }
+    });
+    if (!touched) return st;
+
+    /* The new list: the six, in order, reusing any section already carrying one
+       of those names, then any section renamed or added by hand. Retired
+       sections are dropped once their patients have moved out of them. */
+    var kept = st.sections.filter(function (s) { return !legacyTargetFor(s.name); });
+    var next = DEFAULT_SECTIONS.map(function (n) {
+      return sectionNamed(kept, n) || { id: uid('s'), name: n };
+    });
+    kept.forEach(function (s) { if (!sectionNamed(next, s.name)) next.push(s); });
+    st.sections = next;
+
+    st.patients.forEach(function (p) {
+      if (!p.sectionId || !Object.prototype.hasOwnProperty.call(moved, p.sectionId)) return;
+      var dest = sectionNamed(st.sections, moved[p.sectionId]);
+      if (!dest) { dest = { id: uid('s'), name: moved[p.sectionId] }; st.sections.push(dest); }
+      p.sectionId = dest.id;
+    });
+    return st;
+  }
 
   var DEFAULT_TESTS = [
     { key: 'wbc', name: 'WBC', label: 'white cell count', unit: '×10³/µL', min: 4, max: 11 },
@@ -980,6 +1049,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (!st || typeof st !== 'object') return blankState();
     if (!Array.isArray(st.sections) || !st.sections.length) st.sections = DEFAULT_SECTIONS.map(function (n) { return { id: uid('s'), name: n }; });
     if (!Array.isArray(st.patients)) st.patients = [];
+    migrateSections(st);
     st.patients.forEach(function (p) {
       p.id = p.id || uid('p');
       p.name = p.name || '';
@@ -1164,7 +1234,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }, true);
   }
 
-  /* Long-press action sheet: Edit / Delete. */
+  /* Long-press action sheet: Edit / Move to section / Delete. */
   function openPatientActions(pid) {
     var p = getPatient(pid);
     if (!p) return;
@@ -1172,6 +1242,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       title: p.name || 'Unnamed',
       html: '<div class="act-sheet">' +
         '<button type="button" class="btn sec block" data-pa="edit">Edit</button>' +
+        '<button type="button" class="btn sec block" data-pa="move">Move to section</button>' +
         '<button type="button" class="btn danger-ghost block" data-pa="del">Delete</button>' +
         '</div>',
       buttons: [{ label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } }],
@@ -1179,10 +1250,48 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       onOpen: function (root) {
         var ed = $('[data-pa="edit"]', root);
         if (ed) ed.addEventListener('click', function () { closeModal(); go({ view: 'form', formPatientId: p.id }); });
+        var mv = $('[data-pa="move"]', root);
+        if (mv) mv.addEventListener('click', function () { closeModal(); openMoveSection(p); });
         var del = $('[data-pa="del"]', root);
         if (del) del.addEventListener('click', function () { closeModal(); confirmDeletePatient(p); });
       }
     });
+  }
+
+  /* Pick a section for a patient; picking one moves them and redraws the view. */
+  function openMoveSection(p) {
+    if (!p || !state) return;
+    var html = '<div class="act-sheet">' + state.sections.map(function (s) {
+      var here = s.id === p.sectionId;
+      return '<button type="button" class="btn sec block" data-msec="' + esc(s.id) + '">' +
+        esc(s.name) + (here ? ' (current)' : '') + '</button>';
+    }).join('') + '</div>';
+    openModal({
+      title: 'Move to section',
+      html: html,
+      buttons: [{ label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } }],
+      dismissGuard: 700,
+      onOpen: function (root) {
+        $$('[data-msec]', root).forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-msec');
+            closeModal();
+            movePatientToSection(p, id);
+          });
+        });
+      }
+    });
+  }
+
+  function movePatientToSection(p, sectionId) {
+    if (!p || !state || !getSection(sectionId)) return;
+    p.sectionId = sectionId;
+    saveState();
+    toast('Moved to ' + sectionName(sectionId));
+    if (route.view === 'section') renderSection();
+    else if (route.view === 'patient') renderPatient();
+    else if (route.view === 'list') renderList();
+    else applyRoute(route);
   }
 
 

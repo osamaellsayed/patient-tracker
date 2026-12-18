@@ -1605,10 +1605,23 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var view = $('#view-patient');
     if (!view) return;
     var sw = { on: false, id: null, x0: 0, y0: 0, dx: 0, dy: 0, axis: null, scroller: null, left0: 0, max0: 0 };
-    var gestureSeq = 0, suppressSeq = -1;
+    var gestureSeq = 0, suppressSeq = -1, watchdog = null;
 
     function reset() {
       sw.on = false; sw.id = null; sw.axis = null; sw.dx = 0; sw.dy = 0; sw.scroller = null;
+      if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+    }
+
+    /* A finger that lifts without a pointerup (app switch, the browser taking
+       the gesture) must not leave the panel shifted or the chip showing. */
+    function armWatchdog() {
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = setTimeout(function () {
+        watchdog = null;
+        if (!sw.on) return;
+        reset();
+        clearDrag(true);
+      }, 2500);
     }
 
     function panelEl() { return $('#tab-' + route.tab); }
@@ -1669,10 +1682,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         sw.left0 = sw.scroller.scrollLeft;
         sw.max0 = sw.scroller.scrollWidth - sw.scroller.clientWidth;
       }
+      armWatchdog();
     }, { passive: true });
 
     view.addEventListener('pointermove', function (e) {
       if (!sw.on || e.pointerId !== sw.id) return;
+      armWatchdog();
       sw.dx = e.clientX - sw.x0;
       sw.dy = e.clientY - sw.y0;
       if (!sw.axis) {
@@ -1713,6 +1728,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     window.addEventListener('pointercancel', function (e) {
       if (!sw.on || e.pointerId !== sw.id) return;
+      reset();
+      clearDrag(true);
+    });
+
+    window.addEventListener('blur', function () {
+      if (!sw.on) return;
       reset();
       clearDrag(true);
     });

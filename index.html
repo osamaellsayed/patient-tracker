@@ -834,7 +834,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
      list keeps every patient: each one moves to the new section that replaced the
      one it was filed under. Runs on every load and on every import, and changes
      nothing the second time. */
-  var LEGACY_SECTION_MAP = { Vascular: 'SEPTIC', Clean: 'CLEAN', Scattered: 'OTHER', Other: 'OTHER' };
+  /* An old "Vascular" list is a general patient list, not a confirmed septic one,
+     so it goes to OTHER along with the other unreviewed names. Only "Clean" is
+     supported by the old name and keeps its new section. */
+  var LEGACY_SECTION_MAP = { Vascular: 'OTHER', Clean: 'CLEAN', Scattered: 'OTHER', Other: 'OTHER' };
 
   /* The section that replaces an old one, or null when the name is already one of
      the six (those are left exactly as they are). */

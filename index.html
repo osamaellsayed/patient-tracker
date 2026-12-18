@@ -1587,7 +1587,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
   var SWIPE_MIN = 56;      /* px of travel that commits the move */
-  var SWIPE_LOCK = 12;     /* px before we decide horizontal vs vertical */
+  var SWIPE_LOCK = 8;      /* px before we decide horizontal vs vertical */
 
   /* The nearest ancestor the finger is on that can still scroll sideways. */
   function hScrollerFrom(node) {
@@ -1604,15 +1604,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   function bindPatientSwipe() {
     var view = $('#view-patient');
     if (!view) return;
-    var sw = { on: false, id: null, x0: 0, y0: 0, dx: 0, dy: 0, axis: null, scroller: null, left0: 0, max0: 0 };
+    var sw = { on: false, src: null, id: null, x0: 0, y0: 0, dx: 0, dy: 0, axis: null,
+               scroller: null, left0: 0, max0: 0, native: false };
     var gestureSeq = 0, suppressSeq = -1, watchdog = null;
 
     function reset() {
-      sw.on = false; sw.id = null; sw.axis = null; sw.dx = 0; sw.dy = 0; sw.scroller = null;
+      sw.on = false; sw.src = null; sw.id = null; sw.axis = null;
+      sw.dx = 0; sw.dy = 0; sw.scroller = null; sw.native = false;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }
     }
 
-    /* A finger that lifts without a pointerup (app switch, the browser taking
+    /* A finger that lifts without an end event (app switch, the browser taking
        the gesture) must not leave the panel shifted or the chip showing. */
     function armWatchdog() {
       if (watchdog) clearTimeout(watchdog);
@@ -1669,33 +1671,46 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       $$('#ptabs button').forEach(function (b) { b.classList.remove('peek'); });
     }
 
-    view.addEventListener('pointerdown', function (e) {
-      if (route.view !== 'patient') return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.isPrimary === false) return;
+    /* Text fields keep their own gestures: a drag inside one selects text. */
+    function isField(node) {
+      var el = node && node.nodeType === 1 ? node : (node && node.parentElement);
+      if (!el || !el.closest) return false;
+      return !!el.closest('input, textarea, select, [contenteditable="true"]');
+    }
+
+    function begin(x, y, target, src, id) {
       gestureSeq++;
-      sw.on = true; sw.id = e.pointerId;
-      sw.x0 = e.clientX; sw.y0 = e.clientY;
-      sw.dx = 0; sw.dy = 0; sw.axis = null;
-      sw.scroller = hScrollerFrom(e.target);
+      sw.on = true; sw.src = src; sw.id = id;
+      sw.x0 = x; sw.y0 = y; sw.dx = 0; sw.dy = 0; sw.axis = null;
+      sw.scroller = hScrollerFrom(target);
+      sw.native = false;
       if (sw.scroller) {
         sw.left0 = sw.scroller.scrollLeft;
         sw.max0 = sw.scroller.scrollWidth - sw.scroller.clientWidth;
+        /* A table that can still scroll that way keeps the gesture: the browser
+           scrolls it and the section only changes on the next swipe. */
+        sw.native = true;
       }
       armWatchdog();
-    }, { passive: true });
+    }
 
-    view.addEventListener('pointermove', function (e) {
-      if (!sw.on || e.pointerId !== sw.id) return;
+    /* Decide once whether the finger is going across or down. The lock is
+       small on purpose: it has to win the race against the browser turning the
+       touch into a scroll, which is what used to kill the swipe. */
+    function track(x, y) {
       armWatchdog();
-      sw.dx = e.clientX - sw.x0;
-      sw.dy = e.clientY - sw.y0;
+      sw.dx = x - sw.x0;
+      sw.dy = y - sw.y0;
       if (!sw.axis) {
-        if (Math.abs(sw.dx) < SWIPE_LOCK && Math.abs(sw.dy) < SWIPE_LOCK) return;
-        sw.axis = Math.abs(sw.dx) > Math.abs(sw.dy) * 1.15 ? 'x' : 'y';
+        var ax = Math.abs(sw.dx), ay = Math.abs(sw.dy);
+        if (ax < SWIPE_LOCK && ay < SWIPE_LOCK) return null;
+        sw.axis = ax > ay * 1.1 ? 'x' : 'y';
         if (sw.axis === 'x') suppressSeq = gestureSeq;
       }
-      if (sw.axis !== 'x') return;
+      return sw.axis;
+    }
+
+    function followFinger() {
       var el = panelEl();
       if (!el) return;
       var dir = sw.dx < 0 ? 1 : -1;
@@ -1707,27 +1722,87 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       el.style.transform = 'translateX(' + d.toFixed(1) + 'px)';
       el.style.opacity = String(Math.max(0.72, 1 - Math.abs(d) / (cap * 5)));
       showPeek(dir, Math.abs(sw.dx));
-    }, { passive: true });
+    }
 
-    window.addEventListener('pointerup', function (e) {
-      if (!sw.on || e.pointerId !== sw.id) return;
-      var axis = sw.axis, dx = sw.dx, scroller = sw.scroller, left0 = sw.left0, max0 = sw.max0;
-      reset();
+    function finish(axis, dx, scroller, left0, max0, native) {
       if (axis !== 'x') { clearDrag(false); return; }
       var dir = dx < 0 ? 1 : -1;
       /* A table under the finger that can still scroll that way keeps the
          gesture; the section only changes once it has nothing left to scroll. */
-      if (scroller) {
+      if (scroller && native) {
         var stillScrolls = dir > 0 ? (left0 < max0 - 2) : (left0 > 2);
         if (stillScrolls) { clearDrag(false); return; }
       }
       if (Math.abs(dx) < SWIPE_MIN) { clearDrag(true); return; }
       clearDrag(false);
       stepTab(dir);
+    }
+
+    function endGesture() {
+      var axis = sw.axis, dx = sw.dx, scroller = sw.scroller;
+      var left0 = sw.left0, max0 = sw.max0, native = sw.native;
+      reset();
+      finish(axis, dx, scroller, left0, max0, native);
+    }
+
+    /* ---- touch: the swipe itself ---------------------------------------
+       Driven from touch events, not pointer events. The browser cancels the
+       pointer stream as soon as a touch turns into a scroll, which is why the
+       swipe only ever answered on the strip at the top; touchmove keeps coming
+       for the whole gesture, and preventDefault stops the page moving under
+       the finger once the gesture is known to be sideways. */
+    view.addEventListener('touchstart', function (e) {
+      if (route.view !== 'patient') return;
+      if (e.touches.length !== 1) { if (sw.on) { reset(); clearDrag(true); } return; }
+      if (isField(e.target)) return;
+      var t = e.touches[0];
+      begin(t.clientX, t.clientY, e.target, 'touch', 'touch');
+    }, { passive: true });
+
+    view.addEventListener('touchmove', function (e) {
+      if (!sw.on || sw.src !== 'touch') return;
+      var t = e.touches[0];
+      if (!t) return;
+      var axis = track(t.clientX, t.clientY);
+      if (axis !== 'x') return;
+      if (sw.native) return;                       /* the table keeps the gesture */
+      if (e.cancelable) e.preventDefault();        /* hold the page still */
+      followFinger();
+    }, { passive: false });
+
+    view.addEventListener('touchend', function () {
+      if (!sw.on || sw.src !== 'touch') return;
+      endGesture();
+    }, { passive: true });
+
+    view.addEventListener('touchcancel', function () {
+      if (!sw.on || sw.src !== 'touch') return;
+      endGesture();
+    }, { passive: true });
+
+    /* ---- mouse and pen -------------------------------------------------- */
+    view.addEventListener('pointerdown', function (e) {
+      if (route.view !== 'patient') return;
+      if (e.pointerType === 'touch') return;       /* touch has its own layer */
+      if (e.button !== 0 || e.isPrimary === false) return;
+      if (isField(e.target)) return;
+      begin(e.clientX, e.clientY, e.target, 'pointer', e.pointerId);
+    }, { passive: true });
+
+    view.addEventListener('pointermove', function (e) {
+      if (!sw.on || sw.src !== 'pointer' || e.pointerId !== sw.id) return;
+      var axis = track(e.clientX, e.clientY);
+      if (axis !== 'x' || sw.native) return;
+      followFinger();
+    }, { passive: true });
+
+    window.addEventListener('pointerup', function (e) {
+      if (!sw.on || sw.src !== 'pointer' || e.pointerId !== sw.id) return;
+      endGesture();
     });
 
     window.addEventListener('pointercancel', function (e) {
-      if (!sw.on || e.pointerId !== sw.id) return;
+      if (!sw.on || sw.src !== 'pointer' || e.pointerId !== sw.id) return;
       reset();
       clearDrag(true);
     });
@@ -1740,7 +1815,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     /* A swipe that ends on a button must not also fire that button. Only the
        click belonging to the swipe itself is dropped: a fresh tap starts with
-       its own pointerdown, which bumps gestureSeq and clears the match. */
+       its own touchstart, which bumps gestureSeq and clears the match. */
     view.addEventListener('click', function (e) {
       if (suppressSeq === gestureSeq) {
         suppressSeq = -1;

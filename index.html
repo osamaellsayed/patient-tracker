@@ -61,6 +61,7 @@ bdi{unicode-bidi:isolate}
 }
 .appbar-btn:active{background:rgba(255,255,255,.3)}
 .appbar-btn.icon{width:40px;justify-content:center;padding:0;font-size:19px;letter-spacing:1px}
+.appbar-btn.icon svg{display:block;width:21px;height:21px}
 .appbar-btn.ghost{background:transparent}
 .chev{font-size:17px;line-height:1;margin-top:-1px}
 
@@ -110,6 +111,7 @@ input[type=search]{-webkit-appearance:none;appearance:none}
   box-shadow:var(--shadow);padding:13px 14px;border:1.5px solid transparent;
 }
 .pcard:active{border-color:var(--primary)}
+.pcard{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .pcard-top{display:flex;align-items:flex-start;gap:10px}
 .pcard-name{font-size:17px;font-weight:700;line-height:1.4;flex:1;min-width:0}
 .badge{
@@ -288,6 +290,9 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .sheet h3{font-size:17px;font-weight:700;margin-bottom:6px}
 .sheet p{font-size:14px;color:var(--muted);line-height:1.65}
 .sheet .btn-row{margin-top:16px}
+.act-sheet{margin-top:8px}
+.act-sheet .btn{margin-bottom:9px}
+.act-sheet .btn:last-child{margin-bottom:0}
 .sheet textarea{font-size:13px;min-height:120px;direction:ltr;text-align:left}
 
 /* ---------- image viewer ---------- */
@@ -333,6 +338,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       <h1 class="appbar-title">Patient Tracker</h1>
       <div class="appbar-sub">Vascular Surgery</div>
     </div>
+    <button class="appbar-btn icon" id="btn-search" aria-label="Search patients" title="Search patients">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.6" cy="10.6" r="6.6" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M15.5 15.5 L21 21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+    </button>
     <button class="appbar-btn icon" id="btn-settings" aria-label="Settings">⋯</button>
   </header>
   <div class="pad">
@@ -1113,8 +1121,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       '<div class="btn-row">' + buttons + '</div>' +
       '</div></div>';
     var overlay = $('.overlay', root);
+    var openedAt = Date.now();
     overlay.addEventListener('click', function (e) {
-      if (e.target === overlay && opts.dismissable !== false) closeModal();
+      if (e.target !== overlay || opts.dismissable === false) return;
+      /* a long press opens this while the finger is still down: ignore the
+         click that the finger's release generates, so the sheet stays open */
+      if (opts.dismissGuard && Date.now() - openedAt < opts.dismissGuard) return;
+      closeModal();
     });
     (opts.buttons || []).forEach(function (b, i) {
       var btn = $('[data-mbtn="' + i + '"]', root);
@@ -1131,6 +1144,44 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
         { label: okLabel || 'Done', className: danger ? 'danger' : '', onClick: function () { closeModal(); onOk(); } }
       ]
+    });
+  }
+
+  /* Delete one patient: their images go too, then back to the list. */
+  function deletePatientRecord(p) {
+    if (!p || !state) return;
+    p.images.forEach(function (im) { DB.del(IMG_PREFIX + im.id); });
+    state.patients = state.patients.filter(function (x) { return x.id !== p.id; });
+    saveState();
+    toast('Patient deleted');
+    go({ view: 'list' }, true);
+  }
+
+  function confirmDeletePatient(p) {
+    if (!p) return;
+    confirmDialog('Delete patient', 'This deletes “' + esc(p.name) + '”, with all their labs and images.', 'Delete patient', function () {
+      deletePatientRecord(p);
+    }, true);
+  }
+
+  /* Long-press action sheet: Edit / Delete. */
+  function openPatientActions(pid) {
+    var p = getPatient(pid);
+    if (!p) return;
+    openModal({
+      title: p.name || 'Unnamed',
+      html: '<div class="act-sheet">' +
+        '<button type="button" class="btn sec block" data-pa="edit">Edit</button>' +
+        '<button type="button" class="btn danger-ghost block" data-pa="del">Delete</button>' +
+        '</div>',
+      buttons: [{ label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } }],
+      dismissGuard: 700,
+      onOpen: function (root) {
+        var ed = $('[data-pa="edit"]', root);
+        if (ed) ed.addEventListener('click', function () { closeModal(); go({ view: 'form', formPatientId: p.id }); });
+        var del = $('[data-pa="del"]', root);
+        if (del) del.addEventListener('click', function () { closeModal(); confirmDeletePatient(p); });
+      }
     });
   }
 
@@ -1164,6 +1215,54 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       (p.diagnosis ? '<div class="pcard-dx" dir="auto">' + esc(p.diagnosis) + '</div>' : '') +
       '<div class="pcard-foot">' + foot.map(function (f) { return '<span>' + f + '</span>'; }).join('') + '</div>' +
       '</button>';
+  }
+
+  /* Hold ~0.5s on a patient card: Edit / Delete. A short tap still opens it. */
+  var LONG_PRESS_MS = 500;
+  var LP_MOVE_TOLERANCE = 12;
+  var lpFired = false, lpTimer = null, lpCard = null, lpStartX = 0, lpStartY = 0;
+
+  function cancelLongPress() {
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    lpCard = null;
+  }
+
+  function bindLongPress(container) {
+    if (!container) return;
+    container.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      var card = e.target && e.target.closest ? e.target.closest('.pcard') : null;
+      if (!card || !container.contains(card)) return;
+      cancelLongPress();
+      lpFired = false;
+      lpCard = card;
+      lpStartX = e.clientX; lpStartY = e.clientY;
+      lpTimer = setTimeout(function () {
+        lpTimer = null;
+        if (!lpCard) return;
+        var pid = lpCard.getAttribute('data-pid');
+        lpCard = null;
+        lpFired = true;
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+        openPatientActions(pid);
+      }, LONG_PRESS_MS);
+    }, { passive: true });
+
+    container.addEventListener('pointermove', function (e) {
+      if (!lpTimer) return;
+      var dx = e.clientX - lpStartX, dy = e.clientY - lpStartY;
+      if (dx * dx + dy * dy > LP_MOVE_TOLERANCE * LP_MOVE_TOLERANCE) cancelLongPress();
+    }, { passive: true });
+
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      container.addEventListener(ev, cancelLongPress, { passive: true });
+    });
+
+    container.addEventListener('contextmenu', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.pcard')) e.preventDefault();
+    });
+
+    window.addEventListener('scroll', cancelLongPress, { passive: true });
   }
 
   function renderList() {
@@ -1231,6 +1330,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     applyLayout();
     $$('.pcard', list).forEach(function (b) {
       b.addEventListener('click', function () {
+        if (lpFired) { lpFired = false; return; }
         go({ view: 'patient', patientId: b.getAttribute('data-pid'), tab: 'data' });
       });
     });
@@ -2017,6 +2117,19 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (b) b.addEventListener('click', function () { go({ view: 'form', formPatientId: null }); });
     });
     $('#btn-settings').addEventListener('click', function () { go({ view: 'settings' }); });
+
+    var btnSearch = $('#btn-search');
+    if (btnSearch) btnSearch.addEventListener('click', function () {
+      go({ view: 'section', sectionId: null, search: '' });
+      var inp = $('#sec-search');
+      if (!inp) return;
+      try { inp.focus(); } catch (err) {}
+      setTimeout(function () {
+        if (document.activeElement !== inp) { try { inp.focus(); } catch (err) {} }
+      }, 80);
+    });
+
+    bindLongPress($('#sec-patient-list'));
     $('#patient-form').addEventListener('submit', submitPatientForm);
 
     var layoutToggle = $('#sec-layout-toggle');
@@ -2071,13 +2184,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           });
           $('[data-m="del"]', root).addEventListener('click', function () {
             closeModal();
-            confirmDialog('Delete patient', 'This deletes “' + esc(p.name) + '”, with all their labs and images.', 'Delete patient', function () {
-              p.images.forEach(function (im) { DB.del(IMG_PREFIX + im.id); });
-              state.patients = state.patients.filter(function (x) { return x.id !== p.id; });
-              saveState();
-              toast('Patient deleted');
-              go({ view: 'list' }, true);
-            }, true);
+            confirmDeletePatient(p);
           });
         }
       });

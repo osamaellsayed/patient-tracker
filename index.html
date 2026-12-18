@@ -226,6 +226,65 @@ input[type=search]{-webkit-appearance:none;appearance:none}
 .fact .v{flex:1;font-size:15px;white-space:pre-wrap;word-break:break-word}
 .fact .v.empty-v{color:var(--muted);font-size:14px}
 
+/* ---------- record journal: today's updates + to do tomorrow ---------- */
+.jsec{margin-top:2px}
+.jhead{display:flex;align-items:center;gap:8px}
+.jtitle{font-size:15px;font-weight:700;color:var(--ink)}
+.jcount{font-size:11.5px;font-weight:700;color:var(--primary);background:var(--primary-soft);border-radius:999px;padding:2px 8px}
+.jdate{font-size:12px;color:var(--muted);margin:2px 0 8px}
+.jempty{font-size:13.5px;color:var(--muted);line-height:1.65;padding:6px 0 8px}
+.jitem{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.jitem:last-child{border-bottom:0}
+.jdot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-top:9px}
+.jbody{flex:1;min-width:0}
+.jtime{font-size:11.5px;font-weight:700;color:var(--primary);letter-spacing:.2px;font-variant-numeric:tabular-nums}
+.jtext{font-size:14.5px;line-height:1.6;margin-top:1px;white-space:pre-wrap;word-break:break-word}
+.jacts{flex:0 0 auto;display:flex;gap:6px;align-items:flex-start}
+.jbtn{
+  width:34px;height:34px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--muted);background:var(--bg);border:1px solid transparent;
+}
+.jbtn:active{background:var(--primary-soft);color:var(--primary)}
+.jbtn.del{color:var(--danger);background:var(--danger-soft)}
+.jbtn svg{width:16px;height:16px;display:block}
+.jmore{
+  display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:10px;
+  padding:10px 2px 4px;font-size:13px;font-weight:700;color:var(--primary);border-top:1px solid var(--line);
+}
+.jmore .jchev{font-size:11px;opacity:.8}
+.jday{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;margin:12px 0 0}
+.todo{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.todo:last-child{border-bottom:0}
+.todo input[type=checkbox]{flex:0 0 auto;width:22px;height:22px;margin:2px 0 0;accent-color:var(--primary)}
+.todo .tt{flex:1;min-width:0;font-size:14.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.todo.done .tt{color:var(--muted);text-decoration:line-through}
+.sheet textarea.jtext-input{direction:rtl;text-align:start;unicode-bidi:plaintext;font-size:15px;min-height:96px}
+
+/* ---------- daily round (all patients on one page) ---------- */
+.today-card{
+  display:flex;align-items:center;gap:10px;width:100%;margin-top:14px;padding:13px 14px;
+  background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);text-align:start;
+}
+.today-card:active{border-color:var(--primary)}
+.tc-main{flex:1;min-width:0}
+.tc-title{display:block;font-size:16px;font-weight:700;color:var(--primary);line-height:1.35}
+.tc-sub{display:block;font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:1px}
+.tc-badge{flex:0 0 auto;font-size:12px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:3px 9px}
+.tc-chev{flex:0 0 auto;color:var(--muted);font-size:20px;line-height:1}
+.dsec{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;margin:18px 2px 0}
+.daily-sum{display:flex;gap:10px;margin:14px 0 0;padding:12px}
+.ds-item{flex:1;background:var(--primary-soft);border-radius:12px;padding:9px 6px;text-align:center;min-width:0}
+.ds-item b{display:block;font-size:20px;font-weight:700;color:var(--primary);line-height:1.2;font-variant-numeric:tabular-nums}
+.ds-item span{font-size:11px;color:var(--muted);display:block;line-height:1.3}
+.dpat{padding:12px 14px}
+.dpat-head{display:flex;align-items:center;gap:8px;width:100%;text-align:start;padding-bottom:2px}
+.dpat-name{flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--ink)}
+.dlink{color:var(--primary);font-weight:700;font-size:11.5px;text-decoration:underline dotted}
+.qrow{display:flex;gap:10px;align-items:baseline;width:100%;text-align:start;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.qrow:last-child{border-bottom:0}
+.qsec{margin-inline-start:auto;font-size:11.5px;color:var(--muted);white-space:nowrap}
+
 /* ---------- labs matrix ---------- */
 .matrix-wrap{overflow-x:auto;overflow-y:visible;margin:0 -14px;padding:0 0 6px;-webkit-overflow-scrolling:touch}
 table.matrix{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:100%}
@@ -371,6 +430,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     <button class="appbar-btn icon" id="btn-settings" aria-label="Settings">⋯</button>
   </header>
   <div class="pad">
+    <button type="button" class="today-card" id="btn-daily">
+      <span class="tc-main">
+        <span class="tc-title">Daily round</span>
+        <span class="tc-sub">All patients: today's updates, to-dos and who has not been written up</span>
+      </span>
+      <span class="tc-badge hidden" id="daily-badge">0</span>
+      <span class="tc-chev">&#8250;</span>
+    </button>
     <div class="secgrid" id="section-grid"></div>
   </div>
   <button class="fab" id="btn-new-patient"><span class="fab-plus">+</span> New patient</button>
@@ -457,6 +524,18 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       <button type="button" class="btn sec block" style="margin-top:10px" data-nav="back">Cancel</button>
     </div>
   </form>
+</section>
+
+<!-- ================= DAILY ROUND ================= -->
+<section class="view" id="view-daily">
+  <header class="appbar">
+    <button class="appbar-btn ghost" data-nav="back"><span class="chev">‹</span> Back</button>
+    <div class="appbar-main">
+      <h1 class="appbar-title">Daily round</h1>
+      <div class="appbar-sub" id="daily-sub">All patients</div>
+    </div>
+  </header>
+  <div class="pad" id="daily-body"></div>
 </section>
 
 <!-- ================= PATIENT ================= -->
@@ -1106,6 +1185,21 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       p.labs.forEach(function (l) { l.id = l.id || uid('l'); if (!l.values) l.values = {}; });
       if (!Array.isArray(p.images)) p.images = [];
       p.images.forEach(function (im) { im.id = im.id || uid('i'); });
+      /* Journal added later: records saved before it simply get empty lists. */
+      if (!Array.isArray(p.updates)) p.updates = [];
+      p.updates = p.updates.filter(function (u) { return u && typeof u === 'object'; });
+      p.updates.forEach(function (u) {
+        u.id = u.id || uid('u');
+        u.text = u.text == null ? '' : String(u.text);
+        u.at = u.at || u.createdAt || '';
+      });
+      if (!Array.isArray(p.todos)) p.todos = [];
+      p.todos = p.todos.filter(function (t) { return t && typeof t === 'object'; });
+      p.todos.forEach(function (t) {
+        t.id = t.id || uid('td');
+        t.text = t.text == null ? '' : String(t.text);
+        t.done = !!t.done;
+      });
       if (!p.sectionId || !st.sections.some(function (s) { return s.id === p.sectionId; })) p.sectionId = st.sections[0].id;
     });
     if (!st.version) st.version = 1;
@@ -1193,6 +1287,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (v === 'labform') renderLabForm();
     if (v === 'imgform') renderImgForm();
     if (v === 'settings') renderSettings();
+    if (v === 'daily') renderDaily();
     window.scrollTo(0, 0);
   }
 
@@ -1433,6 +1528,16 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       html += '<div class="empty" style="grid-column:1/-1;padding:28px 8px"><div class="big">👤</div><p>No patients yet.<br>Tap “New patient” to start.</p></div>';
     }
     grid.innerHTML = html;
+
+    /* How much is still open on the ward, shown on the Daily round card. */
+    var openAll = 0;
+    state.patients.forEach(function (p) { openAll += openTodos(p).length; });
+    var dailyBadge = $('#daily-badge');
+    if (dailyBadge) {
+      dailyBadge.textContent = String(openAll);
+      dailyBadge.classList.toggle('hidden', !openAll);
+    }
+
     $$('.seccard', grid).forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-sec');
@@ -1901,7 +2006,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       '<div class="hint" style="margin-top:10px">' +
       (labCount ? (labCount === 1 ? '1 lab day' : labCount + ' lab days') : 'No labs yet') +
       (p.images.length ? ' · Imaging: ' + (p.images.length === 1 ? '1 image' : p.images.length + ' images') : '') +
-      '<br>Swipe left or right anywhere on this record to move between Details, Labs and Imaging.</div>';
+      '<br>Swipe left or right anywhere on this record to move between Details, Labs and Imaging.</div>' +
+      renderJournal(p);
 
     var mv = $('#move-section', el);
     if (mv) mv.addEventListener('change', function () {
@@ -1915,6 +2021,382 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     });
     $('#btn-quick-lab', el).addEventListener('click', function () {
       openLabForm(p, null);
+    });
+    wireJournal(p, el);
+  }
+
+  /* =====================================================================
+     Record journal: today's updates and what is left to do
+     Kept on the patient, in the same local state as every other field.
+     ===================================================================== */
+  var ICO_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4l9.6-9.6-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M13.6 6.4l4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+  var ICO_DEL = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 7h14M10 7V5.2h4V7M7.2 7l.9 12.2h7.8L16.8 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var olderOpen = {}, doneOpen = {};
+
+  function nowStamp() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function stampDay(s) {
+    var v = String(s == null ? '' : s);
+    return /^\d{4}-\d{2}-\d{2}$/.test(v.slice(0, 10)) ? v.slice(0, 10) : '';
+  }
+  function fmtClock(s) {
+    var m = /T(\d{1,2}):(\d{2})/.exec(String(s == null ? '' : s));
+    if (!m) return '';
+    var h = Number(m[1]);
+    var ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12; if (h === 0) h = 12;
+    return h + ':' + m[2] + ' ' + ap;
+  }
+  function yesterdayISO() { return isoOf(new Date(Date.now() - 86400000)); }
+  function dayLabel(day) {
+    if (!day) return 'Undated';
+    if (day === todayISO()) return 'Today';
+    if (day === yesterdayISO()) return 'Yesterday';
+    return fmtDate(day);
+  }
+  /* Newest first: same minute falls back to when it was written, so the entry
+     just added always sits on top. An entry with no time sorts to the bottom. */
+  function sortedUpdates(p) {
+    return (p.updates || []).map(function (u, i) { return { u: u, i: i }; }).sort(function (a, b) {
+      var x = String(a.u.at || ''), y = String(b.u.at || '');
+      if (x !== y) return x < y ? 1 : -1;
+      var cx = String(a.u.createdAt || ''), cy = String(b.u.createdAt || '');
+      if (cx !== cy) return cx < cy ? 1 : -1;
+      return b.i - a.i;
+    }).map(function (r) { return r.u; });
+  }
+  function openTodos(p) {
+    return (p.todos || []).filter(function (t) { return !t.done; });
+  }
+  function findUpdate(p, id) {
+    var out = null;
+    (p.updates || []).forEach(function (u) { if (u.id === id) out = u; });
+    return out;
+  }
+  function findTodo(p, id) {
+    var out = null;
+    (p.todos || []).forEach(function (t) { if (t.id === id) out = t; });
+    return out;
+  }
+
+  function updateItem(u) {
+    var id = esc(u.id);
+    return '<div class="jitem">' +
+      '<span class="jdot"></span>' +
+      '<div class="jbody">' +
+        '<div class="jtime">' + esc(fmtClock(u.at) || 'Time not set') + '</div>' +
+        '<div class="jtext" dir="auto">' + esc(u.text) + '</div>' +
+      '</div>' +
+      '<div class="jacts">' +
+        '<button type="button" class="jbtn" data-uedit="' + id + '" aria-label="Edit update" title="Edit">' + ICO_EDIT + '</button>' +
+        '<button type="button" class="jbtn del" data-udel="' + id + '" aria-label="Delete update" title="Delete">' + ICO_DEL + '</button>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function todoItem(t) {
+    var id = esc(t.id);
+    return '<div class="todo' + (t.done ? ' done' : '') + '">' +
+      '<input type="checkbox" data-tdone="' + id + '"' + (t.done ? ' checked' : '') + ' aria-label="Done">' +
+      '<div class="tt" dir="auto">' + esc(t.text) + '</div>' +
+      '<button type="button" class="jbtn del" data-tdel="' + id + '" aria-label="Delete to-do" title="Delete">' + ICO_DEL + '</button>' +
+      '</div>';
+  }
+
+  /* The block at the bottom of Details: today first, older folded away. */
+  function renderJournal(p) {
+    var today = todayISO();
+    var list = sortedUpdates(p);
+    var todays = list.filter(function (u) { return stampDay(u.at) === today; });
+    var older = list.filter(function (u) { return stampDay(u.at) !== today; });
+    var openOld = !!olderOpen[p.id];
+    var openDone = !!doneOpen[p.id];
+
+    var olderHtml = '';
+    if (older.length) {
+      var days = [], byDay = {};
+      older.forEach(function (u) {
+        var d = stampDay(u.at);
+        if (!byDay[d]) { byDay[d] = []; days.push(d); }
+        byDay[d].push(u);
+      });
+      days.sort().reverse();
+      days.forEach(function (d) {
+        olderHtml += '<div class="jday">' + esc(dayLabel(d)) + '</div>' + byDay[d].map(updateItem).join('');
+      });
+    }
+
+    var active = openTodos(p);
+    var done = (p.todos || []).filter(function (t) { return t.done; });
+
+    return '<div class="divider"></div>' +
+      '<div class="jsec" id="j-updates">' +
+        '<div class="jhead"><h2 class="jtitle">Today\'s updates</h2>' +
+          (todays.length ? '<span class="jcount">' + todays.length + '</span>' : '') + '</div>' +
+        '<div class="jdate">' + esc(dayLabel(today)) + ' · ' + esc(fmtDate(today)) + '</div>' +
+        (todays.length ? todays.map(updateItem).join('') : '<div class="jempty">No update written today yet.</div>') +
+        '<button type="button" class="btn soft block" id="btn-add-update" style="margin-top:10px">+ Add update</button>' +
+        (older.length
+          ? '<button type="button" class="jmore" id="btn-older"><span>Older updates (' + older.length + ')</span>' +
+            '<span class="jchev">' + (openOld ? '▾' : '▸') + '</span></button>' +
+            '<div id="j-older"' + (openOld ? '' : ' class="hidden"') + '>' + olderHtml + '</div>'
+          : '') +
+      '</div>' +
+      '<div class="divider"></div>' +
+      '<div class="jsec" id="j-todos">' +
+        '<div class="jhead"><h2 class="jtitle">To do tomorrow</h2>' +
+          (active.length ? '<span class="jcount">' + active.length + '</span>' : '') + '</div>' +
+        '<div class="jdate">Stays here until you tick it off or delete it.</div>' +
+        (active.length ? active.map(todoItem).join('') : '<div class="jempty">Nothing on the list.</div>') +
+        '<button type="button" class="btn soft block" id="btn-add-todo" style="margin-top:10px">+ Add to-do</button>' +
+        (done.length
+          ? '<button type="button" class="jmore" id="btn-done"><span>Done (' + done.length + ')</span>' +
+            '<span class="jchev">' + (openDone ? '▾' : '▸') + '</span></button>' +
+            '<div id="j-done-wrap"' + (openDone ? '' : ' class="hidden"') + '>' + done.map(todoItem).join('') + '</div>'
+          : '') +
+      '</div>';
+  }
+
+  function wireJournal(p, el) {
+    var add = $('#btn-add-update', el);
+    if (add) add.addEventListener('click', function () { openUpdateForm(p, null); });
+    var addTodo = $('#btn-add-todo', el);
+    if (addTodo) addTodo.addEventListener('click', function () { openTodoForm(p); });
+    var older = $('#btn-older', el);
+    if (older) older.addEventListener('click', function () { olderOpen[p.id] = !olderOpen[p.id]; renderDataTab(p); });
+    var doneBtn = $('#btn-done', el);
+    if (doneBtn) doneBtn.addEventListener('click', function () { doneOpen[p.id] = !doneOpen[p.id]; renderDataTab(p); });
+    $$('[data-uedit]', el).forEach(function (b) {
+      b.addEventListener('click', function () { openUpdateForm(p, findUpdate(p, b.getAttribute('data-uedit'))); });
+    });
+    $$('[data-udel]', el).forEach(function (b) {
+      b.addEventListener('click', function () { deleteUpdate(p, findUpdate(p, b.getAttribute('data-udel'))); });
+    });
+    $$('[data-tdone]', el).forEach(function (cb) {
+      cb.addEventListener('change', function () { toggleTodo(p, cb.getAttribute('data-tdone'), cb.checked); });
+    });
+    $$('[data-tdel]', el).forEach(function (b) {
+      b.addEventListener('click', function () { deleteTodo(p, findTodo(p, b.getAttribute('data-tdel'))); });
+    });
+  }
+
+  function refreshJournalViews(p) {
+    if (route.view === 'patient') renderDataTab(p);
+    if (route.view === 'daily') renderDaily();
+  }
+
+  function openUpdateForm(p, entry) {
+    var editing = !!entry;
+    var when = (editing && entry.at) ? entry.at : nowStamp();
+    openModal({
+      title: editing ? 'Edit update' : 'Add update',
+      html: '<div class="field" style="margin-top:10px">' +
+              '<label for="u-text">Update</label>' +
+              '<textarea class="input jtext-input" id="u-text" dir="auto" placeholder="What happened, what changed, what was decided"></textarea>' +
+            '</div>' +
+            '<div class="field" style="margin-bottom:0">' +
+              '<label for="u-when">Date and time</label>' +
+              '<input class="input" id="u-when" type="datetime-local" value="' + esc(when) + '">' +
+            '</div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: editing ? 'Save' : 'Add update', className: '', onClick: function (root) {
+            var box = $('#u-text', root);
+            var txt = (box && box.value ? box.value : '').trim();
+            if (!txt) { toast('Write the update first', true); if (box) box.focus(); return; }
+            var whenInput = $('#u-when', root);
+            var whenVal = (whenInput && whenInput.value) ? whenInput.value : nowStamp();
+            if (editing) {
+              entry.text = txt;
+              entry.at = whenVal;
+            } else {
+              p.updates = p.updates || [];
+              p.updates.push({ id: uid('u'), at: whenVal, text: txt, createdAt: new Date().toISOString() });
+            }
+            saveState();
+            closeModal();
+            toast(editing ? 'Update saved' : 'Update added');
+            refreshJournalViews(p);
+          } }
+      ],
+      onOpen: function (root) {
+        var box = $('#u-text', root);
+        if (!box) return;
+        box.value = editing ? entry.text : '';
+        try { box.focus(); } catch (e) {}
+      }
+    });
+  }
+
+  function openTodoForm(p) {
+    openModal({
+      title: 'Add to-do',
+      html: '<div class="field" style="margin-top:10px;margin-bottom:0">' +
+              '<label for="td-text">What needs doing?</label>' +
+              '<input class="input" id="td-text" dir="auto" placeholder="e.g. Repeat the Doppler and review the result">' +
+            '</div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Add to-do', className: '', onClick: function (root) {
+            var box = $('#td-text', root);
+            var txt = (box && box.value ? box.value : '').trim();
+            if (!txt) { toast('Write the to-do first', true); if (box) box.focus(); return; }
+            p.todos = p.todos || [];
+            p.todos.push({ id: uid('td'), text: txt, done: false, doneAt: '', createdAt: new Date().toISOString() });
+            saveState();
+            closeModal();
+            toast('To-do added');
+            refreshJournalViews(p);
+          } }
+      ],
+      onOpen: function (root) {
+        var box = $('#td-text', root);
+        if (!box) return;
+        box.value = '';
+        try { box.focus(); } catch (e) {}
+      }
+    });
+  }
+
+  function toggleTodo(p, id, done) {
+    var t = findTodo(p, id);
+    if (!t) return;
+    t.done = !!done;
+    t.doneAt = t.done ? new Date().toISOString() : '';
+    saveState();
+    toast(t.done ? 'Ticked off' : 'Back on the list');
+    refreshJournalViews(p);
+  }
+
+  function deleteTodo(p, t) {
+    if (!t) return;
+    confirmDialog('Delete to-do', 'Remove “' + esc(t.text) + '”?', 'Delete', function () {
+      p.todos = (p.todos || []).filter(function (x) { return x.id !== t.id; });
+      saveState();
+      toast('To-do deleted');
+      refreshJournalViews(p);
+    }, true);
+  }
+
+  function deleteUpdate(p, u) {
+    if (!u) return;
+    confirmDialog('Delete update', 'Remove the update from ' + esc(dayLabel(stampDay(u.at)) + ' ' + (fmtClock(u.at) || '')) + '?', 'Delete', function () {
+      p.updates = (p.updates || []).filter(function (x) { return x.id !== u.id; });
+      saveState();
+      toast('Update deleted');
+      refreshJournalViews(p);
+    }, true);
+  }
+
+  /* =====================================================================
+     Daily round: every patient on one page, opened from the home screen
+     ===================================================================== */
+  function patientsInOrder() {
+    var order = {};
+    state.sections.forEach(function (s, i) { order[s.id] = i; });
+    return state.patients.slice().sort(function (a, b) {
+      var sa = order[a.sectionId] === undefined ? 99 : order[a.sectionId];
+      var sb = order[b.sectionId] === undefined ? 99 : order[b.sectionId];
+      if (sa !== sb) return sa - sb;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
+  function dailyTodoRow(p, t) {
+    return '<div class="todo">' +
+      '<input type="checkbox" data-dtodo="' + esc(t.id) + '" data-pid="' + esc(p.id) + '" aria-label="Tick off">' +
+      '<div class="tt" dir="auto">' + esc(t.text) + '</div>' +
+      '</div>';
+  }
+
+  function dailyUpdateRow(p, u) {
+    return '<div class="jitem">' +
+      '<span class="jdot"></span>' +
+      '<div class="jbody">' +
+        '<div class="jtime">' + esc(fmtClock(u.at) || 'Time not set') + ' · ' +
+          '<button type="button" class="dlink" data-open="' + esc(p.id) + '" dir="auto">' + esc(p.name || 'Unnamed') + '</button></div>' +
+        '<div class="jtext" dir="auto">' + esc(u.text) + '</div>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function renderDaily() {
+    var el = $('#daily-body');
+    if (!el || !state) return;
+    var today = todayISO();
+    var patients = patientsInOrder();
+    var withOpen = patients.filter(function (p) { return openTodos(p).length; });
+    var openCount = 0;
+    withOpen.forEach(function (p) { openCount += openTodos(p).length; });
+    var todayUpdates = [];
+    patients.forEach(function (p) {
+      sortedUpdates(p).forEach(function (u) { if (stampDay(u.at) === today) todayUpdates.push({ p: p, u: u }); });
+    });
+    todayUpdates.sort(function (a, b) {
+      var x = String(a.u.at || ''), y = String(b.u.at || '');
+      if (x === y) return 0;
+      return x < y ? 1 : -1;
+    });
+    var quiet = patients.filter(function (p) {
+      return !sortedUpdates(p).some(function (u) { return stampDay(u.at) === today; });
+    });
+
+    var sub = $('#daily-sub');
+    if (sub) sub.textContent = patients.length + (patients.length === 1 ? ' patient' : ' patients') + ' · ' + dayLabel(today) + ' ' + fmtDate(today);
+
+    var html = '<div class="card daily-sum">' +
+      '<div class="ds-item"><b>' + openCount + '</b><span>' + (openCount === 1 ? 'to-do open' : 'to-dos open') + '</span></div>' +
+      '<div class="ds-item"><b>' + todayUpdates.length + '</b><span>' + (todayUpdates.length === 1 ? 'update today' : 'updates today') + '</span></div>' +
+      '<div class="ds-item"><b>' + quiet.length + '</b><span>quiet today</span></div>' +
+      '</div>';
+
+    html += '<h2 class="dsec">Still to do</h2>';
+    if (!withOpen.length) {
+      html += '<div class="card"><div class="jempty" style="padding:2px 0">Nothing open. Every to-do is ticked off, or no patient has one.</div></div>';
+    } else {
+      withOpen.forEach(function (p) {
+        html += '<div class="card dpat">' +
+          '<button type="button" class="dpat-head" data-open="' + esc(p.id) + '">' +
+            '<span class="dpat-name" dir="auto">' + esc(p.name || 'Unnamed') + '</span>' +
+            '<span class="badge">' + esc(sectionName(p.sectionId)) + '</span>' +
+          '</button>' +
+          openTodos(p).map(function (t) { return dailyTodoRow(p, t); }).join('') +
+          '</div>';
+      });
+    }
+
+    html += '<h2 class="dsec">Today\'s updates</h2>';
+    if (!todayUpdates.length) {
+      html += '<div class="card"><div class="jempty" style="padding:2px 0">No update written for any patient today.</div></div>';
+    } else {
+      html += '<div class="card">' + todayUpdates.map(function (r) { return dailyUpdateRow(r.p, r.u); }).join('') + '</div>';
+    }
+
+    if (patients.length) {
+      html += '<h2 class="dsec">No update today</h2>';
+      html += '<div class="card">' + (quiet.length
+        ? quiet.map(function (p) {
+            return '<button type="button" class="qrow" data-open="' + esc(p.id) + '">' +
+              '<span dir="auto">' + esc(p.name || 'Unnamed') + '</span>' +
+              '<span class="qsec">' + esc(sectionName(p.sectionId)) + '</span></button>';
+          }).join('')
+        : '<div class="jempty" style="padding:2px 0">Every patient has an update today.</div>') + '</div>';
+    }
+
+    el.innerHTML = html;
+    $$('[data-open]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        go({ view: 'patient', patientId: b.getAttribute('data-open'), tab: 'data' });
+      });
+    });
+    $$('[data-dtodo]', el).forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var p = getPatient(cb.getAttribute('data-pid'));
+        if (p) toggleTodo(p, cb.getAttribute('data-dtodo'), cb.checked);
+      });
     });
   }
 
@@ -2553,6 +3035,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (b) b.addEventListener('click', function () { go({ view: 'form', formPatientId: null }); });
     });
     $('#btn-settings').addEventListener('click', function () { go({ view: 'settings' }); });
+    var dailyBtn = $('#btn-daily');
+    if (dailyBtn) dailyBtn.addEventListener('click', function () { go({ view: 'daily' }); });
 
     var btnSearch = $('#btn-search');
     if (btnSearch) btnSearch.addEventListener('click', function () {
@@ -2720,6 +3204,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       renderLabsTab: renderLabsTab, buildBackup: buildBackup, applyImported: applyImported,
       persistNow: persistNow, loadState: loadState, DB: DB, uid: uid, todayISO: todayISO,
       isoOf: isoOf, blankState: blankState, normalizeState: normalizeState, saveState: saveState,
+      renderDaily: renderDaily, renderJournal: renderJournal, openUpdateForm: openUpdateForm, openTodoForm: openTodoForm,
+      toggleTodo: toggleTodo, openTodos: openTodos, sortedUpdates: sortedUpdates, nowStamp: nowStamp, stampDay: stampDay,
       route: function () { return route; }, go: go, getSection: getSection, fmtDate: fmtDate,
       setLayout: setLayout, layout: function () { return layout; }, applyLayout: applyLayout
     }

@@ -2209,6 +2209,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             if (!txt) { toast('Write the update first', true); if (box) box.focus(); return; }
             var whenInput = $('#u-when', root);
             var whenVal = (whenInput && whenInput.value) ? whenInput.value : nowStamp();
+            /* A browser without a date-time field can hand back plain text. */
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(whenVal)) whenVal = nowStamp();
             if (editing) {
               entry.text = txt;
               entry.at = whenVal;

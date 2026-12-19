@@ -410,6 +410,14 @@ table.matrix td.cell.has-val{background:#f7fafd}
   border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;margin:12px 0;
 }
 .banner b{font-weight:700}
+.dbanner{
+  display:flex;flex-direction:column;gap:2px;background:var(--primary-soft);color:var(--primary-deep);
+  border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;margin:0 0 12px;
+}
+.dbanner b{font-weight:700;font-size:13.5px}
+.dbanner span{opacity:.9}
+.pcard.dis{background:#f6f8fb}
+.pcard.dis .pcard-name{color:var(--muted)}
 .note{font-size:12.5px;color:var(--muted);line-height:1.7}
 kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:12px}
 </style>
@@ -944,7 +952,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   })();
 
   /* ------------------------------ defaults ------------------------------ */
-  var DEFAULT_SECTIONS = ['CLEAN', 'SEPTIC', 'PRIVATE 7', 'ICU FIFTH FLOOR', 'SICU', 'OTHER'];
+  var DEFAULT_SECTIONS = ['CLEAN', 'SEPTIC', 'PRIVATE 7', 'ICU FIFTH FLOOR', 'SICU', 'OTHER', 'DISCHARGED'];
+
+  /* The list a patient goes to when they leave the ward. It is the last section,
+     so it never disturbs the order the phone already has. */
+  var DISCHARGE_SECTION = 'DISCHARGED';
 
   /* Sections were renamed on 18 Dec 2026. A phone that still holds the old section
      list keeps every patient: each one moves to the new section that replaced the
@@ -976,6 +988,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (String(list[i].name || '').trim().toLowerCase() === want) return list[i];
     }
     return null;
+  }
+
+  function isDischargeName(name) {
+    return String(name == null ? '' : name).trim().toUpperCase() === DISCHARGE_SECTION;
   }
 
   function migrateSections(st) {
@@ -1169,6 +1185,23 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (!Array.isArray(st.sections) || !st.sections.length) st.sections = DEFAULT_SECTIONS.map(function (n) { return { id: uid('s'), name: n }; });
     if (!Array.isArray(st.patients)) st.patients = [];
     migrateSections(st);
+    /* The discharged list arrived on 20 Dec 2026. It is added once, on the end,
+       so the sections a phone already has keep their order; a phone that later
+       removes it keeps it removed. */
+    var hasDischarge = st.sections.some(function (s) { return isDischargeName(s.name); });
+    if (hasDischarge) st.secDischargedAdded = true;
+    else if (!st.secDischargedAdded) {
+      st.sections.push({ id: uid('s'), name: DISCHARGE_SECTION });
+      st.secDischargedAdded = true;
+    }
+    /* Remember which section it is by id as well as by name, so renaming it in
+       Settings does not quietly turn the discharge feature off. */
+    var disSec = null;
+    for (var di = 0; di < st.sections.length; di++) {
+      var ds = st.sections[di];
+      if ((st.dischargeSectionId && ds.id === st.dischargeSectionId) || isDischargeName(ds.name)) { disSec = ds; break; }
+    }
+    st.dischargeSectionId = disSec ? disSec.id : '';
     st.patients.forEach(function (p) {
       p.id = p.id || uid('p');
       p.name = p.name || '';
@@ -1179,6 +1212,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       p.history = p.history || '';
       p.pmh = p.pmh || '';
       p.notes = p.notes || '';
+      p.dischargedAt = p.dischargedAt ? String(p.dischargedAt) : '';
       if (!Array.isArray(p.tests) || !p.tests.length) p.tests = defaultTestPanel();
       p.tests.forEach(function (t) { t.id = t.id || uid('t'); if (t.min === undefined) t.min = null; if (t.max === undefined) t.max = null; });
       if (!Array.isArray(p.labs)) p.labs = [];
@@ -1250,6 +1284,48 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
   function sectionName(id) { var s = getSection(id); return s ? s.name : 'No section'; }
   function patientsInSection(id) { return state.patients.filter(function (p) { return p.sectionId === id; }); }
+
+  /* Discharge is a section, not a flag on the patient: whoever sits in the
+     discharged list is discharged, so moving them in or out is the only thing
+     that has to be right. The date is what the app stamps on the record. */
+  function dischargeSection() {
+    if (!state) return null;
+    if (state.dischargeSectionId) {
+      for (var i = 0; i < state.sections.length; i++) {
+        if (state.sections[i].id === state.dischargeSectionId) return state.sections[i];
+      }
+    }
+    for (var j = 0; j < state.sections.length; j++) {
+      if (isDischargeName(state.sections[j].name)) return state.sections[j];
+    }
+    return null;
+  }
+
+  function isDischarged(p) {
+    var s = dischargeSection();
+    return !!(p && s && p.sectionId === s.id);
+  }
+
+  /* The one place a patient's section changes, so the discharge date always
+     matches the list they are in: entering it stamps today, leaving it clears
+     the stamp. Nothing else on the record is touched. */
+  function setPatientSection(p, sectionId) {
+    if (!p || !state || !getSection(sectionId)) return false;
+    var was = isDischarged(p);
+    p.sectionId = sectionId;
+    var now = isDischarged(p);
+    if (now && !was) p.dischargedAt = p.dischargedAt || todayISO();
+    if (!now) p.dischargedAt = '';
+    return true;
+  }
+
+  function refreshAfterSectionChange(p) {
+    saveState();
+    if (route.view === 'section') renderSection();
+    else if (route.view === 'patient') renderPatient();
+    else if (route.view === 'list') renderList();
+    else applyRoute(route);
+  }
   function sortedLabs(p) {
     return p.labs.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
@@ -1369,15 +1445,19 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }, true);
   }
 
-  /* Long-press action sheet: Edit / Move to section / Delete. */
+  /* Long-press action sheet: Edit / Move to section / Discharge / Delete. */
   function openPatientActions(pid) {
     var p = getPatient(pid);
     if (!p) return;
+    var gone = isDischarged(p);
     openModal({
       title: p.name || 'Unnamed',
       html: '<div class="act-sheet">' +
         '<button type="button" class="btn sec block" data-pa="edit">Edit</button>' +
         '<button type="button" class="btn sec block" data-pa="move">Move to section</button>' +
+        (gone
+          ? '<button type="button" class="btn sec block" data-pa="dis">Return to a section</button>'
+          : '<button type="button" class="btn sec block" data-pa="dis">Discharge patient</button>') +
         '<button type="button" class="btn danger-ghost block" data-pa="del">Delete</button>' +
         '</div>',
       buttons: [{ label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } }],
@@ -1387,6 +1467,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         if (ed) ed.addEventListener('click', function () { closeModal(); go({ view: 'form', formPatientId: p.id }); });
         var mv = $('[data-pa="move"]', root);
         if (mv) mv.addEventListener('click', function () { closeModal(); openMoveSection(p); });
+        var dis = $('[data-pa="dis"]', root);
+        if (dis) dis.addEventListener('click', function () {
+          closeModal();
+          if (isDischarged(p)) openMoveSection(p);
+          else openDischarge(p);
+        });
         var del = $('[data-pa="del"]', root);
         if (del) del.addEventListener('click', function () { closeModal(); confirmDeletePatient(p); });
       }
@@ -1420,13 +1506,36 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
   function movePatientToSection(p, sectionId) {
     if (!p || !state || !getSection(sectionId)) return;
-    p.sectionId = sectionId;
-    saveState();
+    setPatientSection(p, sectionId);
     toast('Moved to ' + sectionName(sectionId));
-    if (route.view === 'section') renderSection();
-    else if (route.view === 'patient') renderPatient();
-    else if (route.view === 'list') renderList();
-    else applyRoute(route);
+    refreshAfterSectionChange(p);
+  }
+
+  /* Discharge: the patient moves to the discharged list with the day they left.
+     Everything on the record stays: notes, labs, images, updates and to-dos. */
+  function openDischarge(p) {
+    var sec = dischargeSection();
+    if (!p || !state) return;
+    if (!sec) { toast('The discharged section is missing', true); return; }
+    if (isDischarged(p)) { openMoveSection(p); return; }
+    openModal({
+      title: 'Discharge patient',
+      body: '“' + esc(p.name || 'Unnamed') + '” moves to ' + esc(sec.name) + '. The whole record is kept, and you can put them back in a section at any time.',
+      html: '<div class="field" style="margin-top:10px"><label for="dis-date">Discharge date</label>' +
+        '<input class="input" id="dis-date" type="date" value="' + esc(p.dischargedAt || todayISO()) + '"></div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Discharge', className: 'danger', onClick: function (root) {
+          var el = $('#dis-date', root);
+          var day = el && el.value ? el.value : todayISO();
+          closeModal();
+          setPatientSection(p, sec.id);
+          p.dischargedAt = day;
+          refreshAfterSectionChange(p);
+          toast('Discharged · ' + fmtDate(day));
+        } }
+      ]
+    });
   }
 
 
@@ -1450,7 +1559,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     foot.push(labsCount ? (labsCount === 1 ? '1 lab day' : labsCount + ' lab days') : 'No labs');
     if (last) foot.push('Last labs <bdi>' + esc(fmtShort(last)) + '</bdi>');
     if (p.images.length) foot.push(p.images.length === 1 ? '1 image' : p.images.length + ' images');
-    return '<button class="pcard" data-pid="' + esc(p.id) + '">' +
+    var gone = isDischarged(p);
+    if (gone) foot.push('Discharged' + (p.dischargedAt ? ' <bdi>' + esc(fmtShort(p.dischargedAt)) + '</bdi>' : ''));
+    return '<button class="pcard' + (gone ? ' dis' : '') + '" data-pid="' + esc(p.id) + '">' +
       '<div class="pcard-top">' +
       '<div class="pcard-name" dir="auto">' + esc(p.name || 'Unnamed') + '</div>' +
       '<span class="badge">' + esc(sectionName(p.sectionId)) + '</span>' +
@@ -1529,9 +1640,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }
     grid.innerHTML = html;
 
-    /* How much is still open on the ward, shown on the Daily round card. */
+    /* How much is still open on the ward, shown on the Daily round card.
+       A discharged patient is off the ward, so their to-dos do not count. */
     var openAll = 0;
-    state.patients.forEach(function (p) { openAll += openTodos(p).length; });
+    state.patients.forEach(function (p) { if (isDischarged(p)) return; openAll += openTodos(p).length; });
     var dailyBadge = $('#daily-badge');
     if (dailyBadge) {
       dailyBadge.textContent = String(openAll);
@@ -1642,7 +1754,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     target.age = clampAge($('#f-age').value);
     target.fileNo = ($('#f-file').value || '').trim();
     target.admissionDate = $('#f-admission').value || '';
-    target.sectionId = $('#f-section').value || (state.sections[0] && state.sections[0].id);
+    var wantSec = $('#f-section').value || (state.sections[0] && state.sections[0].id);
+    if (!setPatientSection(target, wantSec)) target.sectionId = state.sections[0].id;
     target.diagnosis = ($('#f-diagnosis').value || '').trim();
     target.history = ($('#f-history').value || '').trim();
     target.pmh = ($('#f-pmh').value || '').trim();
@@ -1940,10 +2053,15 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     $('#p-name').textContent = p.name || 'Unnamed';
     $('#p-name').setAttribute('dir', 'auto');
     var bits = [];
+    var gone = isDischarged(p);
     if (p.age) bits.push(p.age + ' yrs');
     if (p.fileNo) bits.push('File ' + p.fileNo);
-    bits.push(sectionName(p.sectionId));
-    if (p.admissionDate) {
+    if (gone) {
+      bits.push(p.dischargedAt ? 'Discharged ' + fmtShort(p.dischargedAt) : 'Discharged');
+    } else {
+      bits.push(sectionName(p.sectionId));
+    }
+    if (p.admissionDate && !gone) {
       var stay = daysBetween(p.admissionDate, todayISO());
       if (stay === 0) bits.push('day 0');
       else if (stay === 1) bits.push('day 1');
@@ -1982,16 +2100,22 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   function renderDataTab(p) {
     var el = $('#tab-data');
     var labCount = p.labs.length;
+    var gone = isDischarged(p);
     var secOptions = state.sections.map(function (s) {
       return '<option value="' + esc(s.id) + '"' + (s.id === p.sectionId ? ' selected' : '') + '>' + esc(s.name) + '</option>';
     }).join('');
 
     el.innerHTML =
+      (gone
+        ? '<div class="dbanner"><b>Discharged' + (p.dischargedAt ? ' · ' + esc(fmtDate(p.dischargedAt)) : '') + '</b>' +
+          '<span>The whole record is kept. They are off the ward list, so Daily round leaves them out of the to-dos and of today\'s updates.</span></div>'
+        : '') +
       '<div class="fact-list">' +
       factRow('Full name', p.name) +
       factRow('Age', p.age ? p.age + ' yrs' : '') +
       factRow('File number', p.fileNo) +
       factRow('Admission date', p.admissionDate ? fmtDate(p.admissionDate) : '') +
+      (gone ? factRow('Discharged', p.dischargedAt ? fmtDate(p.dischargedAt) : 'Yes') : '') +
       '<div class="fact"><span class="k">Section</span><span class="v"><select class="input" id="move-section" style="min-height:40px;padding:6px 10px">' + secOptions + '</select></span></div>' +
       factRow('Diagnosis', p.diagnosis) +
       factRow('History', p.history) +
@@ -2003,6 +2127,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       '<button class="btn sec" id="btn-edit-patient">Edit details</button>' +
       '<button class="btn soft" id="btn-quick-lab">+ Labs</button>' +
       '</div>' +
+      (gone ? '<button class="btn sec block" id="btn-return-section" style="margin-top:9px">Return to a section</button>' : '') +
       '<div class="hint" style="margin-top:10px">' +
       (labCount ? (labCount === 1 ? '1 lab day' : labCount + ' lab days') : 'No labs yet') +
       (p.images.length ? ' · Imaging: ' + (p.images.length === 1 ? '1 image' : p.images.length + ' images') : '') +
@@ -2011,11 +2136,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     var mv = $('#move-section', el);
     if (mv) mv.addEventListener('change', function () {
-      p.sectionId = mv.value;
+      setPatientSection(p, mv.value);
       saveState();
-      toast('Moved to ' + sectionName(p.sectionId));
+      toast(isDischarged(p) ? 'Discharged · ' + fmtDate(p.dischargedAt) : 'Moved to ' + sectionName(p.sectionId));
       renderPatient();
     });
+    var back = $('#btn-return-section', el);
+    if (back) back.addEventListener('click', function () { openMoveSection(p); });
     $('#btn-edit-patient', el).addEventListener('click', function () {
       go({ view: 'form', formPatientId: p.id });
     });
@@ -2329,7 +2456,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var el = $('#daily-body');
     if (!el || !state) return;
     var today = todayISO();
-    var patients = patientsInOrder();
+    var everyone = patientsInOrder();
+    /* Daily round is the ward round: a discharged patient is off the ward, so
+       they are not counted in the to-dos, in today's updates or in the quiet
+       list. They get their own block at the bottom. */
+    var patients = everyone.filter(function (p) { return !isDischarged(p); });
+    var gone = everyone.filter(isDischarged);
     var withOpen = patients.filter(function (p) { return openTodos(p).length; });
     var openCount = 0;
     withOpen.forEach(function (p) { openCount += openTodos(p).length; });
@@ -2347,7 +2479,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     });
 
     var sub = $('#daily-sub');
-    if (sub) sub.textContent = patients.length + (patients.length === 1 ? ' patient' : ' patients') + ' · ' + dayLabel(today) + ' ' + fmtDate(today);
+    if (sub) sub.textContent = patients.length + (patients.length === 1 ? ' patient' : ' patients') +
+      (gone.length ? ' · ' + gone.length + ' discharged' : '') +
+      ' · ' + dayLabel(today) + ' ' + fmtDate(today);
 
     var html = '<div class="card daily-sum">' +
       '<div class="ds-item"><b>' + openCount + '</b><span>' + (openCount === 1 ? 'to-do open' : 'to-dos open') + '</span></div>' +
@@ -2386,6 +2520,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
               '<span class="qsec">' + esc(sectionName(p.sectionId)) + '</span></button>';
           }).join('')
         : '<div class="jempty" style="padding:2px 0">Every patient has an update today.</div>') + '</div>';
+    }
+
+    if (gone.length) {
+      html += '<h2 class="dsec">Discharged</h2>';
+      html += '<div class="card">' + gone.map(function (p) {
+        var open = openTodos(p).length;
+        return '<button type="button" class="qrow" data-open="' + esc(p.id) + '">' +
+          '<span dir="auto">' + esc(p.name || 'Unnamed') + '</span>' +
+          '<span class="qsec">' + (p.dischargedAt ? esc(fmtDate(p.dischargedAt)) : 'No date') +
+            (open ? ' · ' + open + (open === 1 ? ' to-do' : ' to-dos') : '') + '</span></button>';
+      }).join('') + '</div>';
     }
 
     el.innerHTML = html;
@@ -3098,6 +3243,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           '<button class="btn sec block" data-m="edit" style="margin-bottom:9px">Edit details</button>' +
           '<button class="btn sec block" data-m="lab" style="margin-bottom:9px">Add lab day</button>' +
           '<button class="btn sec block" data-m="img" style="margin-bottom:9px">Add image</button>' +
+          (isDischarged(p)
+            ? '<button class="btn sec block" data-m="dis" style="margin-bottom:9px">Return to a section</button>'
+            : '<button class="btn sec block" data-m="dis" style="margin-bottom:9px">Discharge patient</button>') +
           '<button class="btn danger-ghost block" data-m="del">Delete patient</button>' +
           '</div>',
         buttons: [{ label: 'Close', className: 'sec', onClick: function () { closeModal(); } }],
@@ -3112,6 +3260,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           $('[data-m="del"]', root).addEventListener('click', function () {
             closeModal();
             confirmDeletePatient(p);
+          });
+          $('[data-m="dis"]', root).addEventListener('click', function () {
+            closeModal();
+            if (isDischarged(p)) openMoveSection(p);
+            else openDischarge(p);
           });
         }
       });

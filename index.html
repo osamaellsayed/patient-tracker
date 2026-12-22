@@ -397,10 +397,13 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .viewer-bar .t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .viewer-bar .d{font-size:12px;opacity:.8}
 .viewer-body{position:relative;flex:1;display:flex;align-items:stretch;justify-content:center;overflow:hidden;padding:0}
-.vstage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:pan-y}
-.vstage img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-drag:none}
-.vstage.zoom{display:block;overflow:auto;touch-action:auto;-webkit-overflow-scrolling:touch}
-.vstage.zoom img{max-width:none;max-height:none;width:200%;height:auto}
+.vstage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;overscroll-behavior:contain}
+.vstage img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;transform-origin:center center;will-change:transform}
+.vstage.zoomed img{cursor:grab}
+.vzoom{
+  flex:0 0 auto;min-height:34px;padding:0 11px;border-radius:999px;background:rgba(255,255,255,.2);
+  color:#fff;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;
+}
 .vnav{
   position:absolute;top:50%;transform:translateY(-50%);z-index:3;
   width:40px;height:64px;border-radius:12px;background:rgba(0,0,0,.42);color:#fff;
@@ -2918,7 +2921,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     el.innerHTML = grid +
       '<button class="btn block" id="btn-add-img" style="margin-top:14px">+ Add image</button>' +
-      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then swipe left or right to move between the images, or double-tap to zoom. Swipe on the page itself to go back to Labs or forward to Medications.</div>';
+      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then pinch or double-tap to zoom in, drag to move around, and swipe left or right for the next image. Swipe on the page itself to go back to Labs or forward to Medications.</div>';
 
     $$('[data-src-img]', el).forEach(function (img) {
       var id = img.getAttribute('data-src-img');
@@ -2966,8 +2969,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }
     if (foot) {
       foot.textContent = vs.list.length > 1
-        ? 'Swipe left or right for the next image \u00b7 double-tap to zoom'
-        : 'Double-tap to zoom';
+        ? 'Pinch or double-tap to zoom \u00b7 swipe left or right for the next image'
+        : 'Pinch or double-tap to zoom';
     }
     var root = $('#viewer-root');
     $$('.vnav', root).forEach(function (b) {
@@ -2976,13 +2979,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     });
     var stage = $('#v-stage');
     if (stage) {
-      stage.classList.remove('zoom');
+      stage.classList.remove('zoomed');
       stage.style.transition = '';
       stage.style.transform = '';
       stage.style.opacity = '';
-      stage.scrollLeft = 0; stage.scrollTop = 0;
     }
+    vs.zoom = { s: 1, tx: 0, ty: 0 };
     vs.zoomed = false;
+    var vimg = $('#viewer-img');
+    if (vimg) { vimg.style.transition = 'none'; vimg.style.transform = ''; }
+    var vbadge = $('#v-zoom');
+    if (vbadge) vbadge.classList.add('hidden');
     var token = (vs.token = (vs.token || 0) + 1);
     var show = function (data) {
       if (!viewerState || viewerState.token !== token) return;
@@ -3036,19 +3043,93 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }, 150);
   }
 
-  function viewerToggleZoom(x, y) {
+  /* ---- zoom: pinch, double-tap, drag to pan, and one clear way back ---- */
+  var ZOOM_MAX = 6;
+  var ZOOM_STEP = 2.5;
+
+  function zoomState() {
     var vs = viewerState;
-    if (!vs) return;
-    var stage = $('#v-stage');
-    if (!stage) return;
-    vs.zoomed = !vs.zoomed;
-    stage.classList.toggle('zoom', vs.zoomed);
-    if (!vs.zoomed) { stage.scrollLeft = 0; stage.scrollTop = 0; return; }
+    if (!vs) return null;
+    if (!vs.zoom) vs.zoom = { s: 1, tx: 0, ty: 0 };
+    return vs.zoom;
+  }
+
+  /* The picture sits centred in the stage at scale 1; that is the space the
+     transform works in, so every zoom and pan is measured against it. */
+  function stageBox() {
+    var stage = $('#v-stage'), img = $('#viewer-img');
+    if (!stage || !img) return null;
     var r = stage.getBoundingClientRect();
-    var cx = (x === null || x === undefined ? r.left + r.width / 2 : x) - r.left;
-    var cy = (y === null || y === undefined ? r.top + r.height / 2 : y) - r.top;
-    stage.scrollLeft = Math.max(0, stage.scrollWidth * (cx / r.width) - stage.clientWidth / 2);
-    stage.scrollTop = Math.max(0, stage.scrollHeight * (cy / r.height) - stage.clientHeight / 2);
+    if (!r.width || !r.height) return null;
+    return {
+      stage: stage, img: img,
+      W: r.width, H: r.height, cx: r.width / 2, cy: r.height / 2,
+      iw: img.clientWidth || img.naturalWidth || r.width,
+      ih: img.clientHeight || img.naturalHeight || r.height
+    };
+  }
+
+  /* Keep the picture over the stage: no drifting off into empty space. */
+  function clampZoom(g, z) {
+    if (z.s <= 1.001) { z.s = 1; z.tx = 0; z.ty = 0; return z; }
+    var mx = Math.max(0, (g.iw * z.s - g.W) / 2);
+    var my = Math.max(0, (g.ih * z.s - g.H) / 2);
+    z.tx = Math.min(mx, Math.max(-mx, z.tx));
+    z.ty = Math.min(my, Math.max(-my, z.ty));
+    return z;
+  }
+
+  function applyZoom(animate) {
+    var g = stageBox(), z = zoomState();
+    if (!g || !z || !viewerState) return;
+    clampZoom(g, z);
+    g.img.style.transition = animate ? 'transform .2s ease-out' : 'none';
+    g.img.style.transform = z.s === 1 ? ''
+      : 'translate(' + z.tx.toFixed(1) + 'px,' + z.ty.toFixed(1) + 'px) scale(' + z.s.toFixed(3) + ')';
+    viewerState.zoomed = z.s > 1.001;
+    g.stage.classList.toggle('zoomed', viewerState.zoomed);
+    var badge = $('#v-zoom');
+    if (badge) {
+      badge.classList.toggle('hidden', !viewerState.zoomed);
+      if (viewerState.zoomed) badge.textContent = (Math.round(z.s * 10) / 10).toFixed(1).replace(/\.0$/, '') + '\u00d7';
+    }
+    var foot = $('#v-foot');
+    if (foot) {
+      if (viewerState.zoomed) foot.textContent = 'Drag to move around \u00b7 double-tap or pinch to zoom out';
+      else foot.textContent = viewerState.list.length > 1
+        ? 'Pinch or double-tap to zoom \u00b7 swipe left or right for the next image'
+        : 'Pinch or double-tap to zoom';
+    }
+  }
+
+  function resetZoom(animate) {
+    var z = zoomState();
+    if (!z) return;
+    z.s = 1; z.tx = 0; z.ty = 0;
+    applyZoom(animate);
+  }
+
+  /* Zoom to s while keeping whatever sits under (qx, qy) under it. */
+  function zoomToPoint(s, qx, qy, animate) {
+    var g = stageBox(), z = zoomState();
+    if (!g || !z) return;
+    s = Math.min(ZOOM_MAX, Math.max(1, s));
+    var ox = (qx - g.cx - z.tx) / z.s;
+    var oy = (qy - g.cy - z.ty) / z.s;
+    z.s = s;
+    z.tx = qx - g.cx - ox * s;
+    z.ty = qy - g.cy - oy * s;
+    applyZoom(animate);
+  }
+
+  function viewerToggleZoom(x, y) {
+    var g = stageBox(), z = zoomState();
+    if (!g || !z) return;
+    if (z.s > 1.001) { resetZoom(true); return; }
+    var r = g.stage.getBoundingClientRect();
+    var qx = (x === null || x === undefined ? r.left + r.width / 2 : x) - r.left;
+    var qy = (y === null || y === undefined ? r.top + r.height / 2 : y) - r.top;
+    zoomToPoint(ZOOM_STEP, qx, qy, true);
   }
 
   function deleteViewerImage() {
@@ -3070,10 +3151,24 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }, true);
   }
 
+  /* One set of gestures over the whole viewer body: two fingers pinch, one
+     finger pans once zoomed in, and while the picture fits the stage a
+     horizontal swipe changes the image. A double tap zooms in and out. */
   function bindViewerSwipe() {
     var body = $('#v-body');
     if (!body) return;
-    var g = { on: false, x0: 0, y0: 0, dx: 0, axis: null, tapAt: 0, tapX: 0, tapY: 0, touched: 0 };
+    var g = {
+      on: false, mode: 'idle', x0: 0, y0: 0, dx: 0, axis: null,
+      tapAt: 0, tapX: 0, tapY: 0, touched: 0,
+      s0: 1, tx0: 0, ty0: 0, d0: 1, mx0: 0, my0: 0
+    };
+
+    function stagePoint(clientX, clientY) {
+      var stage = $('#v-stage');
+      if (!stage) return { x: 0, y: 0 };
+      var r = stage.getBoundingClientRect();
+      return { x: clientX - r.left, y: clientY - r.top };
+    }
 
     function restStage(animate) {
       var stage = $('#v-stage');
@@ -3083,23 +3178,68 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       stage.style.opacity = '';
     }
 
+    function dist(a, b) {
+      var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY;
+      return Math.sqrt(dx * dx + dy * dy) || 1;
+    }
+
     viewerOn(body, 'touchstart', function (e) {
       if (!viewerState) return;
-      if (e.touches.length !== 1) { g.on = false; return; }
-      if (viewerState.zoomed) { g.on = false; return; }
-      var t = e.touches[0];
-      g.on = true; g.x0 = t.clientX; g.y0 = t.clientY; g.dx = 0; g.axis = null;
-      g.touched = Date.now();
+      var z = zoomState();
       var stage = $('#v-stage');
       if (stage) stage.style.transition = 'none';
-    }, { passive: true });
+      g.touched = Date.now();
+      if (e.touches.length === 2) {
+        /* two fingers: pinch to zoom, and slide the pair to move around */
+        g.on = false; g.mode = 'pinch'; g.axis = null;
+        g.d0 = dist(e.touches[0], e.touches[1]);
+        var m = stagePoint((e.touches[0].clientX + e.touches[1].clientX) / 2,
+                           (e.touches[0].clientY + e.touches[1].clientY) / 2);
+        g.mx0 = m.x; g.my0 = m.y;
+        g.s0 = z.s; g.tx0 = z.tx; g.ty0 = z.ty;
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      if (e.touches.length !== 1) { g.on = false; g.mode = 'idle'; return; }
+      var t = e.touches[0];
+      g.on = true; g.mode = 'one';
+      g.x0 = t.clientX; g.y0 = t.clientY; g.dx = 0; g.axis = null;
+      g.s0 = z.s; g.tx0 = z.tx; g.ty0 = z.ty;
+    }, { passive: false });
 
     viewerOn(body, 'touchmove', function (e) {
-      if (!g.on || !viewerState || viewerState.zoomed) return;
+      if (!viewerState) return;
+      var z = zoomState();
+      if (g.mode === 'pinch' && e.touches.length >= 2) {
+        if (e.cancelable) e.preventDefault();
+        var gb = stageBox();
+        if (!gb) return;
+        var d = dist(e.touches[0], e.touches[1]);
+        var m = stagePoint((e.touches[0].clientX + e.touches[1].clientX) / 2,
+                           (e.touches[0].clientY + e.touches[1].clientY) / 2);
+        var s = Math.min(ZOOM_MAX, Math.max(1, g.s0 * (d / g.d0)));
+        var ox = (g.mx0 - gb.cx - g.tx0) / g.s0;
+        var oy = (g.my0 - gb.cy - g.ty0) / g.s0;
+        z.s = s;
+        z.tx = m.x - gb.cx - ox * s;
+        z.ty = m.y - gb.cy - oy * s;
+        applyZoom(false);
+        return;
+      }
+      if (!g.on) return;
       var t = e.touches[0];
       if (!t) return;
       g.dx = t.clientX - g.x0;
       var dy = t.clientY - g.y0;
+      if (z.s > 1.001) {
+        /* zoomed in: one finger moves the picture, never changes the image */
+        if (e.cancelable) e.preventDefault();
+        if (Math.abs(g.dx) > 8 || Math.abs(dy) > 8) g.axis = 'pan';
+        z.tx = g.tx0 + g.dx;
+        z.ty = g.ty0 + dy;
+        applyZoom(false);
+        return;
+      }
       if (!g.axis) {
         if (Math.abs(g.dx) < 12 && Math.abs(dy) < 12) return;
         g.axis = Math.abs(g.dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
@@ -3113,10 +3253,25 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       stage.style.transform = 'translateX(' + (g.dx * (edge ? 0.22 : 0.8)).toFixed(1) + 'px)';
     }, { passive: false });
 
-    viewerOn(body, 'touchend', function () {
-      if (!g.on) return;
-      g.on = false;
+    viewerOn(body, 'touchend', function (e) {
+      var z = zoomState();
+      if (g.mode === 'pinch') {
+        if (e.touches && e.touches.length === 1) {
+          /* one finger lifted: carry on as a pan with the one left */
+          var left = e.touches[0];
+          g.mode = 'one'; g.on = true; g.axis = 'y';
+          g.x0 = left.clientX; g.y0 = left.clientY; g.dx = 0;
+          g.s0 = z.s; g.tx0 = z.tx; g.ty0 = z.ty;
+          return;
+        }
+        g.mode = 'idle';
+        if (z.s < 1.02) resetZoom(true); else applyZoom(true);
+        return;
+      }
+      if (!g.on) { g.mode = 'idle'; return; }
+      g.on = false; g.mode = 'idle';
       var dx = g.dx, axis = g.axis;
+      if (axis === 'pan') { applyZoom(true); return; }
       if (axis === null) {
         /* a tap, not a drag: two of them close together zoom the image */
         var now = Date.now();
@@ -3128,25 +3283,37 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         }
         return;
       }
+      if (z.s > 1.001) { applyZoom(true); return; }
       if (axis === 'x' && Math.abs(dx) > 44) { viewerStep(dx < 0 ? 1 : -1); return; }
       restStage(true);
     }, { passive: true });
 
     viewerOn(body, 'touchcancel', function () {
-      if (!g.on) return;
-      g.on = false;
-      restStage(true);
+      g.on = false; g.mode = 'idle';
+      if (viewerState && viewerState.zoomed) applyZoom(true);
+      else restStage(true);
     }, { passive: true });
 
-    /* Mouse, for the same thing on a desktop: drag across, or double-click. */
-    var m = { on: false, x0: 0, dx: 0 };
+    /* Mouse, for the same thing on a desktop: drag across, drag to pan, or
+       double-click. */
+    var m = { on: false, x0: 0, y0: 0, dx: 0, dy: 0, tx0: 0, ty0: 0 };
     viewerOn(body, 'mousedown', function (e) {
-      if (!viewerState || viewerState.zoomed || e.button !== 0) return;
-      m.on = true; m.x0 = e.clientX; m.dx = 0;
+      if (!viewerState || e.button !== 0) return;
+      var z = zoomState();
+      var stage = $('#v-stage');
+      if (stage) stage.style.transition = 'none';
+      m.on = true; m.x0 = e.clientX; m.y0 = e.clientY; m.dx = 0; m.dy = 0;
+      m.tx0 = z.tx; m.ty0 = z.ty;
     });
     viewerOn(window, 'mousemove', function (e) {
-      if (!m.on || !viewerState || viewerState.zoomed) return;
-      m.dx = e.clientX - m.x0;
+      if (!m.on || !viewerState) return;
+      var z = zoomState();
+      m.dx = e.clientX - m.x0; m.dy = e.clientY - m.y0;
+      if (z.s > 1.001) {
+        z.tx = m.tx0 + m.dx; z.ty = m.ty0 + m.dy;
+        applyZoom(false);
+        return;
+      }
       if (Math.abs(m.dx) < 6) return;
       var stage = $('#v-stage');
       if (stage) { stage.style.transition = 'none'; stage.style.transform = 'translateX(' + (m.dx * 0.6).toFixed(1) + 'px)'; }
@@ -3154,9 +3321,22 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     viewerOn(window, 'mouseup', function () {
       if (!m.on) return;
       m.on = false;
+      var z = zoomState();
+      if (z.s > 1.001) { applyZoom(true); return; }
       if (Math.abs(m.dx) > 44) { viewerStep(m.dx < 0 ? 1 : -1); return; }
       restStage(true);
     });
+
+    /* Trackpad or wheel, for a laptop. */
+    viewerOn(body, 'wheel', function (e) {
+      if (!viewerState) return;
+      var z = zoomState();
+      if (z.s <= 1.001 && e.deltaY > 0) return;
+      e.preventDefault();
+      var p = stagePoint(e.clientX, e.clientY);
+      zoomToPoint(z.s * (e.deltaY < 0 ? 1.12 : 1 / 1.12), p.x, p.y, false);
+    }, { passive: false });
+
     /* A double tap already zooms through the touch handlers; the browser also
        sends a dblclick after it, which would undo the zoom straight away. */
     viewerOn(body, 'dblclick', function (e) {
@@ -3171,13 +3351,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var idx = 0;
     for (var i = 0; i < list.length; i++) if (list[i].id === imgId) idx = i;
     closeViewer();
-    viewerState = { p: p, list: list, idx: idx, cache: {}, zoomed: false, token: 0 };
+    viewerState = { p: p, list: list, idx: idx, cache: {}, zoomed: false, token: 0, zoom: { s: 1, tx: 0, ty: 0 } };
     var root = $('#viewer-root');
     root.innerHTML = '<div class="viewer" id="v-shell">' +
       '<div class="viewer-bar">' +
       '<div class="grow"><div class="t" id="v-title"></div>' +
       '<div class="d" id="v-sub"></div></div>' +
       '<span class="vcount hidden" id="v-count"></span>' +
+      '<button class="vzoom hidden" id="v-zoom" data-zoom-reset="1" type="button" aria-label="Zoom out">1\u00d7</button>' +
       '<button class="vbtn" data-close="1">Close</button>' +
       '<button class="vbtn danger" data-del="1">Delete</button>' +
       '</div>' +
@@ -3192,6 +3373,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     $('[data-close]', root).addEventListener('click', closeViewer);
     $('[data-prev]', root).addEventListener('click', function () { viewerStep(-1); });
     $('[data-next]', root).addEventListener('click', function () { viewerStep(1); });
+    $('[data-zoom-reset]', root).addEventListener('click', function () { resetZoom(true); });
     $('[data-del]', root).addEventListener('click', deleteViewerImage);
     bindViewerSwipe();
     viewerOn(document, 'keydown', function (e) {

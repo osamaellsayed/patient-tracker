@@ -1,4 +1,4 @@
-var CACHE = 'patient-tracker-shell-v15';
+var CACHE = 'patient-tracker-shell-v16';
 var SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -13,8 +13,11 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
+  /* Opening the app asks the network for a fresh page, so a new version
+     reaches the phone instead of a page the browser kept from before. */
+  var nav = e.request.mode === 'navigate';
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    fetch(e.request, nav ? { cache: 'reload' } : undefined).then(function (res) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
       return res;

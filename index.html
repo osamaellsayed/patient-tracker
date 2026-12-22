@@ -186,7 +186,7 @@ input[type=search]{-webkit-appearance:none;appearance:none}
 /* ---------- patient detail ---------- */
 .ptabs{display:flex;gap:6px;padding:12px 14px 0;position:sticky;top:0;z-index:15;background:var(--bg)}
 .ptabs button{
-  flex:1;min-height:42px;border-radius:11px 11px 0 0;font-size:14px;font-weight:700;
+  flex:1;min-width:0;min-height:42px;padding:0 6px;border-radius:11px 11px 0 0;font-size:14px;font-weight:700;
   color:var(--muted);background:rgba(255,255,255,.55);border:1.5px solid var(--line);border-bottom:0;
 }
 .ptabs button.on{background:var(--card);color:var(--primary);box-shadow:inset 0 2px 0 var(--accent), 0 -2px 6px rgba(15,35,60,.06)}
@@ -345,6 +345,15 @@ table.matrix td.cell.has-val{background:#f7fafd}
 }
 .img-tile .cap b{font-weight:700;display:block;line-height:1.3}
 .img-tile .cap span{opacity:.85;font-size:10.5px;white-space:nowrap}
+
+/* ---------- medications ---------- */
+.med{display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.med:last-child{border-bottom:0}
+.med .grow{flex:1;min-width:0}
+.med .nm{font-size:15px;font-weight:700;line-height:1.35;word-break:break-word}
+.med .ds{font-size:13.5px;font-weight:600;color:var(--primary);margin-top:2px}
+.med .mt{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+.med .acts{display:flex;gap:6px;flex:0 0 auto;padding-top:2px}
 
 /* ---------- forms ---------- */
 .field{margin-bottom:13px}
@@ -575,6 +584,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       <span class="pdot on" data-dot="data"></span>
       <span class="pdot" data-dot="labs"></span>
       <span class="pdot" data-dot="imaging"></span>
+      <span class="pdot" data-dot="meds"></span>
     </div>
     <button class="pnav-arrow" id="pnav-next" type="button" aria-label="Next section">&#8250;</button>
   </div>
@@ -582,10 +592,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     <button data-tab="data" class="on">Details</button>
     <button data-tab="labs">Labs</button>
     <button data-tab="imaging">Imaging</button>
+    <button data-tab="meds">Meds</button>
   </div>
   <div class="tabpanel" id="tab-data"></div>
   <div class="tabpanel hidden" id="tab-labs"></div>
   <div class="tabpanel hidden" id="tab-imaging"></div>
+  <div class="tabpanel hidden" id="tab-meds"></div>
   <div class="pnav-chip" id="pnav-chip" aria-hidden="true"></div>
 </section>
 
@@ -1232,6 +1244,18 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       p.labs.forEach(function (l) { l.id = l.id || uid('l'); if (!l.values) l.values = {}; });
       if (!Array.isArray(p.images)) p.images = [];
       p.images.forEach(function (im) { im.id = im.id || uid('i'); });
+      /* Medications arrived on 22 Dec 2026. A record or a backup saved before
+         that simply gets an empty list, so old files keep working. */
+      if (!Array.isArray(p.meds)) p.meds = [];
+      p.meds = p.meds.filter(function (m) { return m && typeof m === 'object'; });
+      p.meds.forEach(function (m) {
+        m.id = m.id || uid('m');
+        m.name = m.name == null ? '' : String(m.name);
+        m.dose = m.dose == null ? '' : String(m.dose);
+        m.freq = m.freq == null ? '' : String(m.freq);
+        m.notes = m.notes == null ? '' : String(m.notes);
+        m.startDate = m.startDate ? String(m.startDate) : '';
+      });
       /* Journal added later: records saved before it simply get empty lists. */
       if (!Array.isArray(p.updates)) p.updates = [];
       p.updates = p.updates.filter(function (u) { return u && typeof u === 'object'; });
@@ -1811,7 +1835,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (!target) {
       target = {
         id: uid('p'), name: '', age: '', fileNo: '', admissionDate: '', sectionId: state.sections[0].id,
-        diagnosis: '', history: '', pmh: '', notes: '', tests: defaultTestPanel(), labs: [], images: []
+        diagnosis: '', history: '', pmh: '', notes: '', tests: defaultTestPanel(), labs: [], images: [], meds: []
       };
       state.patients.push(target);
     }
@@ -1831,11 +1855,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
   /* =====================================================================
-     Patient sections: Details / Labs / Imaging
+     Patient sections: Details / Labs / Imaging / Medications
      A horizontal swipe anywhere on the record moves one section at a time.
      ===================================================================== */
-  var TAB_ORDER = ['data', 'labs', 'imaging'];
-  var TAB_LABEL = { data: 'Details', labs: 'Labs', imaging: 'Imaging' };
+  var TAB_ORDER = ['data', 'labs', 'imaging', 'meds'];
+  var TAB_LABEL = { data: 'Details', labs: 'Labs', imaging: 'Imaging', meds: 'Meds' };
 
   function tabIndex(t) {
     var i = TAB_ORDER.indexOf(t);
@@ -2149,7 +2173,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    ['data', 'labs', 'imaging'].forEach(function (t) {
+    TAB_ORDER.forEach(function (t) {
       var el = $('#tab-' + t);
       if (!el) return;
       el.classList.toggle('hidden', t !== route.tab);
@@ -2163,6 +2187,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (route.tab === 'data') renderDataTab(p);
     if (route.tab === 'labs') renderLabsTab(p);
     if (route.tab === 'imaging') renderImagingTab(p);
+    if (route.tab === 'meds') renderMedsTab(p);
   }
 
   function factRow(k, v, emptyText) {
@@ -2206,7 +2231,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       '<div class="hint" style="margin-top:10px">' +
       (labCount ? (labCount === 1 ? '1 lab day' : labCount + ' lab days') : 'No labs yet') +
       (p.images.length ? ' · Imaging: ' + (p.images.length === 1 ? '1 image' : p.images.length + ' images') : '') +
-      '<br>Swipe left or right anywhere on this record to move between Details, Labs and Imaging.</div>' +
+      (p.meds && p.meds.length ? ' · Medications: ' + p.meds.length : '') +
+      '<br>Swipe left or right anywhere on this record to move between Details, Labs, Imaging and Medications.</div>' +
       renderJournal(p);
 
     var mv = $('#move-section', el);
@@ -2892,7 +2918,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     el.innerHTML = grid +
       '<button class="btn block" id="btn-add-img" style="margin-top:14px">+ Add image</button>' +
-      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then swipe left or right to move between the images, or double-tap to zoom. Swipe on the page itself to go back to Labs or forward to Details.</div>';
+      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then swipe left or right to move between the images, or double-tap to zoom. Swipe on the page itself to go back to Labs or forward to Medications.</div>';
 
     $$('[data-src-img]', el).forEach(function (img) {
       var id = img.getAttribute('data-src-img');
@@ -3359,6 +3385,126 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           state.sections = state.sections.filter(function (x) { return x.id !== id; });
           saveState(); closeModal(); renderSettings(); toast('Moved, section deleted');
         } }
+      ]
+    });
+  }
+
+  /* =====================================================================
+     Medications
+     A fourth section next to Details, Labs and Imaging: what the patient is
+     taking, with the dose and how often. It lives on the patient record like
+     everything else, so the backup carries it with no extra work.
+     ===================================================================== */
+  function findMed(p, id) {
+    if (!p || !Array.isArray(p.meds)) return null;
+    for (var i = 0; i < p.meds.length; i++) if (p.meds[i].id === id) return p.meds[i];
+    return null;
+  }
+
+  /* Dose and how often, on one line under the name. */
+  function medLine(m) {
+    var bits = [];
+    if (m.dose) bits.push(m.dose);
+    if (m.freq) bits.push(m.freq);
+    return bits.join(' \u00b7 ');
+  }
+
+  function medItem(m) {
+    var id = esc(m.id);
+    var meta = [];
+    if (m.startDate) meta.push('Since <bdi>' + esc(fmtDate(m.startDate)) + '</bdi>');
+    if (m.notes) meta.push('<span dir="auto">' + esc(m.notes) + '</span>');
+    var line = medLine(m);
+    return '<div class="med">' +
+      '<div class="grow">' +
+        '<div class="nm" dir="auto">' + esc(m.name || 'Unnamed medication') + '</div>' +
+        (line ? '<div class="ds" dir="auto">' + esc(line) + '</div>' : '') +
+        (meta.length ? '<div class="mt">' + meta.join(' \u00b7 ') + '</div>' : '') +
+      '</div>' +
+      '<div class="acts">' +
+        '<button type="button" class="jbtn" data-medit="' + id + '" aria-label="Edit medication" title="Edit">' + ICO_EDIT + '</button>' +
+        '<button type="button" class="jbtn del" data-mdel="' + id + '" aria-label="Delete medication" title="Delete">' + ICO_DEL + '</button>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function renderMedsTab(p) {
+    var el = $('#tab-meds');
+    if (!el) return;
+    var meds = Array.isArray(p.meds) ? p.meds : [];
+    var list = meds.length
+      ? '<div class="med-list">' + meds.map(medItem).join('') + '</div>'
+      : '<div class="matrix-empty">No medications yet.<br>Add what the patient is taking, with the dose and how often.</div>';
+    var count = meds.length
+      ? (meds.length === 1 ? '1 medication on this record' : meds.length + ' medications on this record')
+      : 'Nothing on the list yet';
+
+    el.innerHTML = list +
+      '<button class="btn block" id="btn-add-med" style="margin-top:14px">+ Add medication</button>' +
+      '<div class="hint" style="margin-top:10px">' + count +
+      '. Tap the pencil to change one. Swipe on the page itself to go back to Imaging.</div>';
+
+    $('#btn-add-med', el).addEventListener('click', function () { openMedForm(p, null); });
+    $$('[data-medit]', el).forEach(function (b) {
+      b.addEventListener('click', function () { openMedForm(p, findMed(p, b.getAttribute('data-medit'))); });
+    });
+    $$('[data-mdel]', el).forEach(function (b) {
+      b.addEventListener('click', function () { deleteMed(p, findMed(p, b.getAttribute('data-mdel'))); });
+    });
+  }
+
+  function deleteMed(p, m) {
+    if (!p || !m) return;
+    confirmDialog('Delete medication',
+      'This removes \u201c' + esc(m.name || 'this medication') + '\u201d from the record.',
+      'Delete', function () {
+        p.meds = p.meds.filter(function (x) { return x.id !== m.id; });
+        saveState();
+        toast('Medication deleted');
+        if (route.view === 'patient') renderPatient(); else renderMedsTab(p);
+      }, true);
+  }
+
+  function openMedForm(p, med) {
+    if (!p) return;
+    var editing = !!med;
+    openModal({
+      title: editing ? 'Edit medication' : 'Add medication',
+      html: '<div class="field" style="margin-top:10px">' +
+              '<label for="m-name">Medication <span class="req">*</span></label>' +
+              '<input class="input" id="m-name" dir="auto" autocomplete="off" placeholder="e.g. Enoxaparin" value="' + esc(editing ? med.name : '') + '">' +
+            '</div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label for="m-dose">Dose</label>' +
+                '<input class="input" id="m-dose" dir="auto" autocomplete="off" placeholder="e.g. 40 mg" value="' + esc(editing ? med.dose : '') + '"></div>' +
+              '<div class="field"><label for="m-freq">How often</label>' +
+                '<input class="input" id="m-freq" dir="auto" autocomplete="off" placeholder="e.g. once daily" value="' + esc(editing ? med.freq : '') + '"></div>' +
+            '</div>' +
+            '<div class="field"><label for="m-start">Started (optional)</label>' +
+              '<input class="input" id="m-start" type="date" value="' + esc(editing ? med.startDate : '') + '"></div>' +
+            '<div class="field" style="margin-bottom:0"><label for="m-notes">Notes</label>' +
+              '<textarea class="input" id="m-notes" dir="auto" style="min-height:72px" placeholder="Why it is on, dose changes, who started it">' + esc(editing ? med.notes : '') + '</textarea></div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: editing ? 'Save' : 'Add medication', className: '', onClick: function (root) {
+            var nameBox = $('#m-name', root);
+            var name = (nameBox && nameBox.value ? nameBox.value : '').trim();
+            if (!name) { toast('Write the medication name first', true); if (nameBox) nameBox.focus(); return; }
+            var rec = editing ? med : { id: uid('m') };
+            rec.name = name;
+            rec.dose = ($('#m-dose', root).value || '').trim();
+            rec.freq = ($('#m-freq', root).value || '').trim();
+            rec.startDate = $('#m-start', root).value || '';
+            rec.notes = ($('#m-notes', root).value || '').trim();
+            if (!editing) {
+              if (!Array.isArray(p.meds)) p.meds = [];
+              p.meds.push(rec);
+            }
+            saveState();
+            closeModal();
+            toast(editing ? 'Medication updated' : 'Added ' + name);
+            if (route.view === 'patient') renderPatient(); else renderMedsTab(p);
+          } }
       ]
     });
   }

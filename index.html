@@ -366,7 +366,7 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .tag.danger{background:var(--danger-soft);color:var(--danger)}
 
 /* ---------- modal / sheet ---------- */
-.overlay{position:fixed;inset:0;z-index:60;background:rgba(10,26,30,.45);display:flex;align-items:flex-end;justify-content:center;padding:0}
+.overlay{position:fixed;inset:0;z-index:80;background:rgba(10,26,30,.45);display:flex;align-items:flex-end;justify-content:center;padding:0}
 .sheet{
   width:100%;max-width:520px;background:var(--card);border-radius:18px 18px 0 0;
   padding:18px 16px calc(18px + var(--safe-b));max-height:88vh;overflow:auto;
@@ -387,8 +387,21 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .viewer-bar .grow{flex:1;min-width:0}
 .viewer-bar .t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .viewer-bar .d{font-size:12px;opacity:.8}
-.viewer-body{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:8px}
-.viewer-body img{max-width:100%;max-height:100%;object-fit:contain}
+.viewer-body{position:relative;flex:1;display:flex;align-items:stretch;justify-content:center;overflow:hidden;padding:0}
+.vstage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:pan-y}
+.vstage img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-drag:none}
+.vstage.zoom{display:block;overflow:auto;touch-action:auto;-webkit-overflow-scrolling:touch}
+.vstage.zoom img{max-width:none;max-height:none;width:200%;height:auto}
+.vnav{
+  position:absolute;top:50%;transform:translateY(-50%);z-index:3;
+  width:40px;height:64px;border-radius:12px;background:rgba(0,0,0,.42);color:#fff;
+  font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center;
+}
+.vnav.prev{left:6px}
+.vnav.next{right:6px}
+.vnav:active{background:rgba(255,255,255,.28)}
+.vcount{font-size:12px;font-weight:700;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.viewer-foot{padding:8px 12px calc(10px + var(--safe-b));text-align:center;color:#a9bcb6;font-size:12px;line-height:1.5;background:rgba(0,0,0,.35)}
 .vbtn{min-height:38px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.18);color:#fff;font-size:13.5px;font-weight:600}
 .vbtn.danger{background:rgba(179,38,30,.9)}
 
@@ -1306,6 +1319,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     return !!(p && s && p.sectionId === s.id);
   }
 
+  /* A discharged patient is off the ward, so they are left out of the ward
+     totals: the home screen count, the section lists and the settings line.
+     Their own section still lists every one of them. */
+  function wardPatients() {
+    return state ? state.patients.filter(function (p) { return !isDischarged(p); }) : [];
+  }
+
   /* The one place a patient's section changes, so the discharge date always
      matches the list they are in: entering it stamps today, leaving it clears
      the stamp. Nothing else on the record is touched. */
@@ -1456,7 +1476,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<button type="button" class="btn sec block" data-pa="edit">Edit</button>' +
         '<button type="button" class="btn sec block" data-pa="move">Move to section</button>' +
         (gone
-          ? '<button type="button" class="btn sec block" data-pa="dis">Return to a section</button>'
+          ? '<button type="button" class="btn sec block" data-pa="date">Change discharge date</button>' +
+            '<button type="button" class="btn sec block" data-pa="dis">Return to a section</button>'
           : '<button type="button" class="btn sec block" data-pa="dis">Discharge patient</button>') +
         '<button type="button" class="btn danger-ghost block" data-pa="del">Delete</button>' +
         '</div>',
@@ -1473,6 +1494,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           if (isDischarged(p)) openMoveSection(p);
           else openDischarge(p);
         });
+        var dd = $('[data-pa="date"]', root);
+        if (dd) dd.addEventListener('click', function () { closeModal(); openDischargeDate(p); });
         var del = $('[data-pa="del"]', root);
         if (del) del.addEventListener('click', function () { closeModal(); confirmDeletePatient(p); });
       }
@@ -1539,6 +1562,44 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
 
+  /* Long-press on someone in the discharged list opens this: change the day
+     they left. The record stays where it is, only the date moves. */
+  function openDischargeDate(p) {
+    if (!p || !state) return;
+    if (!isDischarged(p)) { openPatientActions(p.id); return; }
+    openModal({
+      title: p.name || 'Unnamed',
+      body: 'Change the day they left the ward. Everything else on the record stays as it is.',
+      html: '<div class="field" style="margin-top:10px"><label for="dis-date">Discharge date</label>' +
+        '<input class="input" id="dis-date" type="date" value="' + esc(p.dischargedAt || todayISO()) + '"></div>' +
+        '<div class="act-sheet">' +
+        '<button type="button" class="btn sec block" data-dd="open">Open the record</button>' +
+        '<button type="button" class="btn sec block" data-dd="move">Return to a section</button>' +
+        '<button type="button" class="btn danger-ghost block" data-dd="del">Delete patient</button>' +
+        '</div>',
+      buttons: [
+        { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+        { label: 'Save date', className: '', onClick: function (root) {
+            var el = $('#dis-date', root);
+            var day = el && el.value ? el.value : (p.dischargedAt || todayISO());
+            p.dischargedAt = day;
+            closeModal();
+            toast('Discharge date saved \u00b7 ' + fmtDate(day));
+            refreshAfterSectionChange(p);
+          } }
+      ],
+      dismissGuard: 700,
+      onOpen: function (root) {
+        var open = $('[data-dd="open"]', root);
+        if (open) open.addEventListener('click', function () { closeModal(); go({ view: 'patient', patientId: p.id, tab: 'data' }); });
+        var mv = $('[data-dd="move"]', root);
+        if (mv) mv.addEventListener('click', function () { closeModal(); openMoveSection(p); });
+        var del = $('[data-dd="del"]', root);
+        if (del) del.addEventListener('click', function () { closeModal(); confirmDeletePatient(p); });
+      }
+    });
+  }
+
   /* =====================================================================
      Patient list
      ===================================================================== */
@@ -1599,7 +1660,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         lpCard = null;
         lpFired = true;
         if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
-        openPatientActions(pid);
+        /* On the discharged list the useful thing to change is the day they
+           left, so that is what the long-press opens there. */
+        var lp = getPatient(pid);
+        if (lp && isDischarged(lp)) openDischargeDate(lp);
+        else openPatientActions(pid);
       }, LONG_PRESS_MS);
     }, { passive: true });
 
@@ -1623,7 +1688,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   function renderList() {
     var grid = $('#section-grid');
     if (!grid || !state) return;
-    var total = state.patients.length;
+    var total = wardPatients().length;
     var html = '<button class="seccard all" data-sec="all">' +
       '<span class="sc-name">All patients</span>' +
       '<span class="sc-count"><b class="sc-num">' + total + '</b> ' + (total === 1 ? 'patient' : 'patients') + '</span>' +
@@ -1666,7 +1731,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var sec = route.sectionId ? getSection(route.sectionId) : null;
     if (!sec) route.sectionId = null;
     var isAll = !sec;
-    var pool = isAll ? state.patients.slice() : patientsInSection(sec.id);
+    var pool = isAll ? wardPatients() : patientsInSection(sec.id);
     var q = (route.search || '').trim().toLowerCase();
     var shown = pool.filter(function (p) { return matchesSearch(p, q); });
     shown.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
@@ -1956,11 +2021,20 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       stepTab(dir);
     }
 
+    /* The click a swipe can leave behind belongs to the swipe. Clearing the
+       match after a moment means the next real tap still lands, even when the
+       browser sent no click for the swipe at all. */
+    function dropSuppressSoon() {
+      var seq = gestureSeq;
+      setTimeout(function () { if (suppressSeq === seq) suppressSeq = -1; }, 320);
+    }
+
     function endGesture() {
       var axis = sw.axis, dx = sw.dx, scroller = sw.scroller;
       var left0 = sw.left0, max0 = sw.max0, native = sw.native;
       reset();
       finish(axis, dx, scroller, left0, max0, native);
+      dropSuppressSoon();
     }
 
     /* ---- touch: the swipe itself ---------------------------------------
@@ -2023,6 +2097,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (!sw.on || sw.src !== 'pointer' || e.pointerId !== sw.id) return;
       reset();
       clearDrag(true);
+      dropSuppressSoon();
     });
 
     window.addEventListener('blur', function () {
@@ -2799,9 +2874,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
      ===================================================================== */
   function getImage(id) { return DB.get(IMG_PREFIX + id); }
 
+  function sortedImages(p) {
+    return p.images.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  }
+
   function renderImagingTab(p) {
     var el = $('#tab-imaging');
-    var sorted = p.images.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var sorted = sortedImages(p);
     var grid = sorted.length
       ? '<div class="img-grid">' + sorted.map(function (im) {
         return '<button class="img-tile" data-img="' + esc(im.id) + '">' +
@@ -2813,7 +2892,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     el.innerHTML = grid +
       '<button class="btn block" id="btn-add-img" style="margin-top:14px">+ Add image</button>' +
-      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to view it larger or delete it. Swipe left to go back to Labs, or right for Details.</div>';
+      '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then swipe left or right to move between the images, or double-tap to zoom. Swipe on the page itself to go back to Labs or forward to Details.</div>';
 
     $$('[data-src-img]', el).forEach(function (img) {
       var id = img.getAttribute('data-src-img');
@@ -2828,33 +2907,272 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     });
   }
 
-  function openViewer(p, imgId) {
-    var im = p.images.filter(function (x) { return x.id === imgId; })[0];
-    if (!im) return;
+  /* One image at a time, full screen. Swipe left or right for the next one,
+     double-tap to zoom. The swipe is handled here and does not reach the
+     section swipe, so moving between images never changes the section. */
+  var viewerState = null;
+  var viewerCleanup = [];
+
+  function viewerOn(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    viewerCleanup.push(function () { target.removeEventListener(type, fn, opts); });
+  }
+
+  function closeViewer() {
+    viewerCleanup.forEach(function (off) { try { off(); } catch (e) {} });
+    viewerCleanup = [];
+    viewerState = null;
     var root = $('#viewer-root');
-    root.innerHTML = '<div class="viewer">' +
+    if (root) root.innerHTML = '';
+  }
+
+  function viewerPaint() {
+    var vs = viewerState;
+    if (!vs) return;
+    var im = vs.list[vs.idx];
+    if (!im) { closeViewer(); return; }
+    var title = $('#v-title'), sub = $('#v-sub'), count = $('#v-count'), foot = $('#v-foot');
+    if (title) title.textContent = im.type || 'Image';
+    if (sub) sub.textContent = fmtDate(im.date) + (im.label ? ' \u2022 ' + im.label : '');
+    if (count) {
+      count.textContent = (vs.idx + 1) + ' / ' + vs.list.length;
+      count.classList.toggle('hidden', vs.list.length < 2);
+    }
+    if (foot) {
+      foot.textContent = vs.list.length > 1
+        ? 'Swipe left or right for the next image \u00b7 double-tap to zoom'
+        : 'Double-tap to zoom';
+    }
+    var root = $('#viewer-root');
+    $$('.vnav', root).forEach(function (b) {
+      var n = vs.idx + (b.hasAttribute('data-prev') ? -1 : 1);
+      b.classList.toggle('hidden', n < 0 || n >= vs.list.length);
+    });
+    var stage = $('#v-stage');
+    if (stage) {
+      stage.classList.remove('zoom');
+      stage.style.transition = '';
+      stage.style.transform = '';
+      stage.style.opacity = '';
+      stage.scrollLeft = 0; stage.scrollTop = 0;
+    }
+    vs.zoomed = false;
+    var token = (vs.token = (vs.token || 0) + 1);
+    var show = function (data) {
+      if (!viewerState || viewerState.token !== token) return;
+      var img = $('#viewer-img');
+      if (img && data) img.src = data;
+    };
+    if (vs.cache[im.id]) show(vs.cache[im.id]);
+    else getImage(im.id).then(function (data) {
+      if (!data) return;
+      vs.cache[im.id] = data;
+      show(data);
+    });
+    /* The neighbours are loaded before the finger gets there, so a swipe lands
+       on a picture that is already in memory. */
+    [-1, 1].forEach(function (d) {
+      var nb = vs.list[vs.idx + d];
+      if (!nb || vs.cache[nb.id]) return;
+      getImage(nb.id).then(function (data) { if (data && viewerState) viewerState.cache[nb.id] = data; });
+    });
+  }
+
+  function viewerStep(dir) {
+    var vs = viewerState;
+    if (!vs) return;
+    var stage = $('#v-stage');
+    var n = vs.idx + dir;
+    if (!stage) return;
+    if (n < 0 || n >= vs.list.length) {
+      stage.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+      stage.style.transform = '';
+      stage.style.opacity = '';
+      return;
+    }
+    stage.style.transition = 'transform .16s ease-out, opacity .16s ease-out';
+    stage.style.transform = 'translateX(' + (dir > 0 ? -100 : 100) + '%)';
+    stage.style.opacity = '0';
+    setTimeout(function () {
+      if (!viewerState) return;
+      viewerState.idx = n;
+      viewerPaint();
+      var st = $('#v-stage');
+      if (!st) return;
+      st.style.transition = 'none';
+      st.style.transform = 'translateX(' + (dir > 0 ? 70 : -70) + '%)';
+      st.style.opacity = '0.3';
+      requestAnimationFrame(function () {
+        st.style.transition = 'transform .17s ease-out, opacity .17s ease-out';
+        st.style.transform = '';
+        st.style.opacity = '';
+      });
+    }, 150);
+  }
+
+  function viewerToggleZoom(x, y) {
+    var vs = viewerState;
+    if (!vs) return;
+    var stage = $('#v-stage');
+    if (!stage) return;
+    vs.zoomed = !vs.zoomed;
+    stage.classList.toggle('zoom', vs.zoomed);
+    if (!vs.zoomed) { stage.scrollLeft = 0; stage.scrollTop = 0; return; }
+    var r = stage.getBoundingClientRect();
+    var cx = (x === null || x === undefined ? r.left + r.width / 2 : x) - r.left;
+    var cy = (y === null || y === undefined ? r.top + r.height / 2 : y) - r.top;
+    stage.scrollLeft = Math.max(0, stage.scrollWidth * (cx / r.width) - stage.clientWidth / 2);
+    stage.scrollTop = Math.max(0, stage.scrollHeight * (cy / r.height) - stage.clientHeight / 2);
+  }
+
+  function deleteViewerImage() {
+    var vs = viewerState;
+    if (!vs) return;
+    var im = vs.list[vs.idx];
+    if (!im) return;
+    confirmDialog('Delete image', 'This removes the image from the phone for good.', 'Delete', function () {
+      vs.p.images = vs.p.images.filter(function (x) { return x.id !== im.id; });
+      DB.del(IMG_PREFIX + im.id);
+      saveState();
+      delete vs.cache[im.id];
+      vs.list = sortedImages(vs.p);
+      if (vs.idx > vs.list.length - 1) vs.idx = Math.max(0, vs.list.length - 1);
+      toast('Deleted');
+      if (!vs.list.length) closeViewer();
+      else viewerPaint();
+      renderPatient();
+    }, true);
+  }
+
+  function bindViewerSwipe() {
+    var body = $('#v-body');
+    if (!body) return;
+    var g = { on: false, x0: 0, y0: 0, dx: 0, axis: null, tapAt: 0, tapX: 0, tapY: 0, touched: 0 };
+
+    function restStage(animate) {
+      var stage = $('#v-stage');
+      if (!stage) return;
+      stage.style.transition = animate ? 'transform .18s ease-out, opacity .18s ease-out' : '';
+      stage.style.transform = '';
+      stage.style.opacity = '';
+    }
+
+    viewerOn(body, 'touchstart', function (e) {
+      if (!viewerState) return;
+      if (e.touches.length !== 1) { g.on = false; return; }
+      if (viewerState.zoomed) { g.on = false; return; }
+      var t = e.touches[0];
+      g.on = true; g.x0 = t.clientX; g.y0 = t.clientY; g.dx = 0; g.axis = null;
+      g.touched = Date.now();
+      var stage = $('#v-stage');
+      if (stage) stage.style.transition = 'none';
+    }, { passive: true });
+
+    viewerOn(body, 'touchmove', function (e) {
+      if (!g.on || !viewerState || viewerState.zoomed) return;
+      var t = e.touches[0];
+      if (!t) return;
+      g.dx = t.clientX - g.x0;
+      var dy = t.clientY - g.y0;
+      if (!g.axis) {
+        if (Math.abs(g.dx) < 12 && Math.abs(dy) < 12) return;
+        g.axis = Math.abs(g.dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
+      }
+      if (g.axis !== 'x') return;
+      if (e.cancelable) e.preventDefault();
+      var stage = $('#v-stage');
+      if (!stage) return;
+      var vs = viewerState;
+      var edge = (g.dx > 0 && vs.idx === 0) || (g.dx < 0 && vs.idx === vs.list.length - 1);
+      stage.style.transform = 'translateX(' + (g.dx * (edge ? 0.22 : 0.8)).toFixed(1) + 'px)';
+    }, { passive: false });
+
+    viewerOn(body, 'touchend', function () {
+      if (!g.on) return;
+      g.on = false;
+      var dx = g.dx, axis = g.axis;
+      if (axis === null) {
+        /* a tap, not a drag: two of them close together zoom the image */
+        var now = Date.now();
+        if (g.tapAt && now - g.tapAt < 340 && Math.abs(g.x0 - g.tapX) < 40 && Math.abs(g.y0 - g.tapY) < 40) {
+          g.tapAt = 0;
+          viewerToggleZoom(g.x0, g.y0);
+        } else {
+          g.tapAt = now; g.tapX = g.x0; g.tapY = g.y0;
+        }
+        return;
+      }
+      if (axis === 'x' && Math.abs(dx) > 44) { viewerStep(dx < 0 ? 1 : -1); return; }
+      restStage(true);
+    }, { passive: true });
+
+    viewerOn(body, 'touchcancel', function () {
+      if (!g.on) return;
+      g.on = false;
+      restStage(true);
+    }, { passive: true });
+
+    /* Mouse, for the same thing on a desktop: drag across, or double-click. */
+    var m = { on: false, x0: 0, dx: 0 };
+    viewerOn(body, 'mousedown', function (e) {
+      if (!viewerState || viewerState.zoomed || e.button !== 0) return;
+      m.on = true; m.x0 = e.clientX; m.dx = 0;
+    });
+    viewerOn(window, 'mousemove', function (e) {
+      if (!m.on || !viewerState || viewerState.zoomed) return;
+      m.dx = e.clientX - m.x0;
+      if (Math.abs(m.dx) < 6) return;
+      var stage = $('#v-stage');
+      if (stage) { stage.style.transition = 'none'; stage.style.transform = 'translateX(' + (m.dx * 0.6).toFixed(1) + 'px)'; }
+    });
+    viewerOn(window, 'mouseup', function () {
+      if (!m.on) return;
+      m.on = false;
+      if (Math.abs(m.dx) > 44) { viewerStep(m.dx < 0 ? 1 : -1); return; }
+      restStage(true);
+    });
+    /* A double tap already zooms through the touch handlers; the browser also
+       sends a dblclick after it, which would undo the zoom straight away. */
+    viewerOn(body, 'dblclick', function (e) {
+      if (Date.now() - g.touched < 700) return;
+      viewerToggleZoom(e.clientX, e.clientY);
+    });
+  }
+
+  function openViewer(p, imgId) {
+    var list = sortedImages(p);
+    if (!list.length) return;
+    var idx = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].id === imgId) idx = i;
+    closeViewer();
+    viewerState = { p: p, list: list, idx: idx, cache: {}, zoomed: false, token: 0 };
+    var root = $('#viewer-root');
+    root.innerHTML = '<div class="viewer" id="v-shell">' +
       '<div class="viewer-bar">' +
-      '<div class="grow"><div class="t">' + esc(im.type || 'image') + '</div>' +
-      '<div class="d">' + esc(fmtDate(im.date)) + (im.label ? ' • ' + esc(im.label) : '') + '</div></div>' +
+      '<div class="grow"><div class="t" id="v-title"></div>' +
+      '<div class="d" id="v-sub"></div></div>' +
+      '<span class="vcount hidden" id="v-count"></span>' +
       '<button class="vbtn" data-close="1">Close</button>' +
       '<button class="vbtn danger" data-del="1">Delete</button>' +
       '</div>' +
-      '<div class="viewer-body"><img alt="" id="viewer-img"></div>' +
+      '<div class="viewer-body" id="v-body">' +
+      '<button class="vnav prev hidden" data-prev="1" type="button" aria-label="Previous image">\u2039</button>' +
+      '<div class="vstage" id="v-stage"><img alt="" id="viewer-img"></div>' +
+      '<button class="vnav next hidden" data-next="1" type="button" aria-label="Next image">\u203a</button>' +
+      '</div>' +
+      '<div class="viewer-foot" id="v-foot"></div>' +
       '</div>';
-    getImage(im.id).then(function (data) {
-      var img = $('#viewer-img');
-      if (img && data) img.src = data;
-    });
-    $('[data-close]', root).addEventListener('click', function () { root.innerHTML = ''; });
-    $('[data-del]', root).addEventListener('click', function () {
-      confirmDialog('Delete image', 'This removes the image from the phone for good.', 'Delete', function () {
-        p.images = p.images.filter(function (x) { return x.id !== im.id; });
-        DB.del(IMG_PREFIX + im.id);
-        saveState();
-        root.innerHTML = '';
-        toast('Deleted');
-        renderPatient();
-      }, true);
+    viewerPaint();
+    $('[data-close]', root).addEventListener('click', closeViewer);
+    $('[data-prev]', root).addEventListener('click', function () { viewerStep(-1); });
+    $('[data-next]', root).addEventListener('click', function () { viewerStep(1); });
+    $('[data-del]', root).addEventListener('click', deleteViewerImage);
+    bindViewerSwipe();
+    viewerOn(document, 'keydown', function (e) {
+      if (!viewerState) return;
+      if (e.key === 'Escape') closeViewer();
+      else if (e.key === 'ArrowLeft') viewerStep(-1);
+      else if (e.key === 'ArrowRight') viewerStep(1);
     });
   }
 
@@ -2967,9 +3285,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       b.addEventListener('click', function () { deleteSection(b.getAttribute('data-delsec')); });
     });
 
-    var imgCount = state.patients.reduce(function (a, p) { return a + p.images.length; }, 0);
-    var labCount = state.patients.reduce(function (a, p) { return a + p.labs.length; }, 0);
-    $('#counts-info').textContent = state.patients.length + (state.patients.length === 1 ? ' patient' : ' patients') +
+    var imgCount = wardPatients().reduce(function (a, p) { return a + p.images.length; }, 0);
+    var labCount = wardPatients().reduce(function (a, p) { return a + p.labs.length; }, 0);
+    var wardCount = wardPatients().length;
+    $('#counts-info').textContent = wardCount + (wardCount === 1 ? ' patient' : ' patients') +
       ' • ' + labCount + (labCount === 1 ? ' lab day' : ' lab days') +
       ' • ' + imgCount + (imgCount === 1 ? ' image' : ' images');
     $('#storage-info').textContent = DB.mode() === 'mem'

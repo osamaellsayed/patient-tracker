@@ -671,11 +671,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     <div class="card">
       <div class="field" style="margin-bottom:10px">
         <label for="i-file">Image</label>
-        <input class="input" id="i-file" type="file" accept="image/*">
+        <input class="input" id="i-file" type="file" accept="image/*,.heic,.heif,image/heic,image/heif" multiple>
       </div>
       <button type="button" class="btn sec block" id="btn-i-camera">Open camera</button>
-      <input id="i-camera" type="file" accept="image/*" capture="environment" class="hidden">
-      <div class="hint" style="margin-top:10px">Photos are shrunk automatically before they are stored, to save space.</div>
+      <input id="i-camera" type="file" accept="image/*,.heic,.heif,image/heic,image/heif" capture="environment" class="hidden">
+      <div class="hint" style="margin-top:10px">Photos are shrunk automatically before they are stored, to save space. iPhone HEIC photos are converted to JPG first, and you can pick more than one at a time.</div>
     </div>
     <div id="img-preview" class="card hidden" style="padding:8px">
       <img id="img-preview-img" alt="" style="width:100%;border-radius:10px;display:block">
@@ -3430,18 +3430,143 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (err) { err.textContent = ''; err.classList.add('hidden'); }
   }
 
-  function handleImagePick(file) {
-    if (!file) return;
+  /* iPhones save photos as HEIC, which Chrome on Android and most desktop
+     browsers cannot decode. When the browser cannot read a file, a converter
+     bundled with the app (heic2any.min.js, cached by the service
+     worker) turns it into a JPEG first, so what gets stored is the same as
+     any other photo and works offline. */
+  var heicLoader = null;
+
+  function isHeic(file) {
+    var n = (file && file.name) || '';
+    var t = (file && file.type) || '';
+    return /\.(heic|heif)$/i.test(n) || /^image\/hei[cf](-sequence)?$/i.test(t);
+  }
+
+  /* A HEIC that arrives with no name or a generic type is still a HEIF
+     container: the brand at the start of the file says so. */
+  function sniffHeif(file) {
+    return new Promise(function (resolve) {
+      try {
+        var r = new FileReader();
+        r.onload = function () {
+          var b = new Uint8Array(r.result || []);
+          if (b.length < 12) { resolve(false); return; }
+          var box = String.fromCharCode(b[4], b[5], b[6], b[7]);
+          var brand = String.fromCharCode(b[8], b[9], b[10], b[11]);
+          resolve(box === 'ftyp' && /^(heic|heix|heim|heis|hevc|hevx|hevm|hevs|mif1|msf1|mif2)$/.test(brand));
+        };
+        r.onerror = function () { resolve(false); };
+        r.readAsArrayBuffer(file.slice(0, 32));
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function loadHeicConverter() {
+    if (window.heic2any) return Promise.resolve(window.heic2any);
+    if (heicLoader) return heicLoader;
+    heicLoader = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = './heic2any.min.js';
+      s.async = true;
+      s.onload = function () {
+        if (window.heic2any) resolve(window.heic2any);
+        else reject(new Error('converter missing'));
+      };
+      s.onerror = function () { heicLoader = null; reject(new Error('converter could not be loaded')); };
+      document.head.appendChild(s);
+    });
+    return heicLoader;
+  }
+
+  function heicToJpeg(file) {
+    return loadHeicConverter().then(function (conv) {
+      return conv({ blob: file, toType: 'image/jpeg', quality: 0.92, multiple: false });
+    }).then(function (out) {
+      var blob = (out && out.length) ? out[0] : out;
+      if (!blob || !blob.size) throw new Error('no image');
+      return blob;
+    });
+  }
+
+  /* One picked file to the stored data URL. The browser is tried first, so
+     photos it already reads (JPG, PNG, and HEIC on Safari) take the same path
+     as before; only a file it cannot read goes through the HEIC converter. */
+  function imageFromFile(file) {
+    return compressImage(file).catch(function (e) {
+      return (isHeic(file) ? Promise.resolve(true) : sniffHeif(file)).then(function (heif) {
+        if (!heif) throw e;
+        return heicToJpeg(file).then(function (blob) {
+          return compressImage(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+        });
+      });
+    });
+  }
+
+  function setPickStatus(msg) {
     var err = $('#img-error');
-    compressImage(file).then(function (res) {
+    if (!err) return;
+    if (msg) { err.textContent = msg; err.classList.remove('hidden'); }
+    else { err.textContent = ''; err.classList.add('hidden'); }
+  }
+
+  function pickFiles(files) {
+    var list = [];
+    if (files) for (var i = 0; i < files.length; i++) if (files[i]) list.push(files[i]);
+    return list;
+  }
+
+  function handleImagePick(files) {
+    var list = pickFiles(files);
+    if (!list.length) return;
+    var btn = $('#btn-save-img');
+    setPickStatus('');
+    if (list.length > 1) { addManyImages(list); return; }
+    var file = list[0];
+    if (btn) btn.disabled = true;
+    imageFromFile(file).then(function (res) {
       route.imageDraft.dataUrl = res.dataUrl;
       route.imageDraft.w = res.w;
       route.imageDraft.h = res.h;
       renderImgForm();
       toast('Image ready');
     }).catch(function (e) {
-      if (err) { err.textContent = 'Could not read that image. Try another photo (JPG).'; err.classList.remove('hidden'); }
-    });
+      setPickStatus('Could not read that image. If it is an iPhone HEIC photo it may be damaged; try another one (JPG, PNG or HEIC).');
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  /* Several photos picked at once: each is read, then saved straight onto the
+     patient with the date and type already chosen in the form. */
+  function addManyImages(list) {
+    var p = getPatient(route.patientId);
+    if (!p) return;
+    var date = $('#i-date').value || todayISO();
+    var type = $('#i-type').value || 'Other';
+    var btn = $('#btn-save-img');
+    var done = 0, failed = 0;
+    if (btn) btn.disabled = true;
+    function step(i) {
+      if (i >= list.length) {
+        if (btn) btn.disabled = false;
+        setPickStatus('');
+        if (!done) {
+          setPickStatus('Could not read ' + (failed === 1 ? 'that file' : 'those files') + '. Try other photos (JPG, PNG or HEIC).');
+          return;
+        }
+        persistNow().then(function () {
+          route.imageDraft = null;
+          toast(done + (done === 1 ? ' image added' : ' images added') + (failed ? ', ' + failed + ' could not be read' : ''));
+          go({ view: 'patient', patientId: p.id, tab: 'imaging' }, true);
+        });
+        return;
+      }
+      setPickStatus('Reading ' + (i + 1) + ' of ' + list.length + '...');
+      imageFromFile(list[i]).then(function (res) {
+        var im = { id: uid('i'), date: date, type: type, label: '', w: res.w, h: res.h };
+        return DB.set(IMG_PREFIX + im.id, res.dataUrl).then(function () { p.images.push(im); done++; });
+      }).catch(function () { failed++; }).then(function () { step(i + 1); });
+    }
+    step(0);
   }
 
   function saveImage() {
@@ -3943,8 +4068,16 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       $('#labform-sub').textContent = (p ? p.name : '') + ' • ' + fmtDate(draft.date);
     });
 
-    $('#i-file').addEventListener('change', function (e) { handleImagePick(e.target.files && e.target.files[0]); });
-    $('#i-camera').addEventListener('change', function (e) { handleImagePick(e.target.files && e.target.files[0]); });
+    $('#i-file').addEventListener('change', function (e) {
+      var f = e.target.files;
+      handleImagePick(f);
+      try { e.target.value = ''; } catch (err) {}
+    });
+    $('#i-camera').addEventListener('change', function (e) {
+      var f = e.target.files;
+      handleImagePick(f);
+      try { e.target.value = ''; } catch (err) {}
+    });
     $('#btn-i-camera').addEventListener('click', function () { $('#i-camera').click(); });
     $('#btn-save-img').addEventListener('click', saveImage);
 

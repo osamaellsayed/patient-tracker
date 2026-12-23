@@ -680,6 +680,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     <div id="img-preview" class="card hidden" style="padding:8px">
       <img id="img-preview-img" alt="" style="width:100%;border-radius:10px;display:block">
     </div>
+    <div id="img-note" class="hint hidden"></div>
     <div id="img-error" class="err hidden"></div>
     <div class="form-actions">
       <button type="button" class="btn block" id="btn-save-img">Save image</button>
@@ -3492,15 +3493,23 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   /* One picked file to the stored data URL. The browser is tried first, so
      photos it already reads (JPG, PNG, and HEIC on Safari) take the same path
      as before; only a file it cannot read goes through the HEIC converter. */
-  function imageFromFile(file) {
+  function imageFromFile(file, onConvert) {
     return compressImage(file).catch(function (e) {
       return (isHeic(file) ? Promise.resolve(true) : sniffHeif(file)).then(function (heif) {
         if (!heif) throw e;
+        if (onConvert) onConvert();
         return heicToJpeg(file).then(function (blob) {
           return compressImage(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
         });
       });
     });
+  }
+
+  function setPickNote(msg) {
+    var el = $('#img-note');
+    if (!el) return;
+    if (msg) { el.textContent = msg; el.classList.remove('hidden'); }
+    else { el.textContent = ''; el.classList.add('hidden'); }
   }
 
   function setPickStatus(msg) {
@@ -3524,13 +3533,15 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (list.length > 1) { addManyImages(list); return; }
     var file = list[0];
     if (btn) btn.disabled = true;
-    imageFromFile(file).then(function (res) {
+    imageFromFile(file, function () { setPickNote('Converting the HEIC photo, this takes a few seconds...'); }).then(function (res) {
       route.imageDraft.dataUrl = res.dataUrl;
       route.imageDraft.w = res.w;
       route.imageDraft.h = res.h;
       renderImgForm();
+      setPickNote('');
       toast('Image ready');
     }).catch(function (e) {
+      setPickNote('');
       setPickStatus('Could not read that image. If it is an iPhone HEIC photo it may be damaged; try another one (JPG, PNG or HEIC).');
     }).then(function () { if (btn) btn.disabled = false; });
   }
@@ -3549,6 +3560,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (i >= list.length) {
         if (btn) btn.disabled = false;
         setPickStatus('');
+        setPickNote('');
         if (!done) {
           setPickStatus('Could not read ' + (failed === 1 ? 'that file' : 'those files') + '. Try other photos (JPG, PNG or HEIC).');
           return;
@@ -3560,8 +3572,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         });
         return;
       }
-      setPickStatus('Reading ' + (i + 1) + ' of ' + list.length + '...');
-      imageFromFile(list[i]).then(function (res) {
+      setPickNote('Reading ' + (i + 1) + ' of ' + list.length + '...');
+      imageFromFile(list[i], function () { setPickNote('Converting photo ' + (i + 1) + ' of ' + list.length + ', this takes a few seconds...'); }).then(function (res) {
         var im = { id: uid('i'), date: date, type: type, label: '', w: res.w, h: res.h };
         return DB.set(IMG_PREFIX + im.id, res.dataUrl).then(function () { p.images.push(im); done++; });
       }).catch(function () { failed++; }).then(function () { step(i + 1); });

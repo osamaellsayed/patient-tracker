@@ -4167,7 +4167,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 18:05 rev 11';
+    var BUILD = '27 Dec 18:30 rev 12';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -5222,7 +5222,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         });
         jobs.forEach(function (job) {
           seq = seq.then(function () {
-            if (!job.dataUrl) { report.failedImages++; return null; }
+            if (!job.dataUrl) {
+              report.failedImages++;
+              if (!report.firstImageError) report.firstImageError = 'the file had no picture data for it';
+              return null;
+            }
             return DB.set(IMG_PREFIX + job.im.id, job.dataUrl).then(function () {
               return uploadImage(job.im.id, job.patientId, job.dataUrl);
             }).then(function (r) {
@@ -5234,7 +5238,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
                 width: Number(job.im.w) || null, height: Number(job.im.h) || null,
                 storage_path: r.path, mime_type: 'image/jpeg', byte_size: r.bytes
               });
-            }).catch(function () { report.failedImages++; });
+            }).catch(function (e) {
+              report.failedImages++;
+              if (!report.firstImageError) {
+                report.firstImageError = ((e && e.message) || 'upload failed').replace(/\s+/g, ' ').slice(0, 160);
+              }
+            });
           });
         });
         return seq.then(function () {
@@ -5563,7 +5572,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             .then(function (rep) {
               prog.textContent = 'Imported ' + rep.patients + ' patients and ' + rep.uploaded + ' images.' +
                 (rep.keptSection ? ' ' + rep.keptSection + ' kept the section they were moved to.' : '') +
-                (rep.skipped ? ' ' + rep.skipped + ' stayed deleted.' : '');
+                (rep.skipped ? ' ' + rep.skipped + ' stayed deleted.' : '') +
+                imageNote(rep);
               enter();
             })
             .catch(function (err) {
@@ -5675,6 +5685,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return 'Expires ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) +
         (days > 0 ? ' (' + days + ' day' + (days === 1 ? '' : 's') + ')' : '');
     }
+    /* An image that did not reach the server is data the team cannot see, so
+       the summary says it instead of counting it quietly. */
+    function imageNote(rep) {
+      if (!rep || !rep.failedImages) return '';
+      return ' ' + rep.failedImages + ' image' + (rep.failedImages === 1 ? '' : 's') + ' did not upload' +
+        (rep.firstImageError ? ' (' + rep.firstImageError + ')' : '') + '.';
+    }
+
     function copyText(txt, okMsg) {
       var done = function () { toast(okMsg || 'Copied'); };
       var fallback = function () {
@@ -5910,7 +5928,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         'Import', function () {
           toast('Importing…');
           pushBackup(data, { replace: true }).then(function (rep) {
-            toast('Imported ' + rep.patients + ' patients');
+            if (rep.failedImages) {
+              toast('Imported ' + rep.patients + ' patients, but ' + rep.failedImages + ' image' +
+                (rep.failedImages === 1 ? '' : 's') + ' did not upload' +
+                (rep.firstImageError ? ': ' + rep.firstImageError : ''), true);
+            } else {
+              toast('Imported ' + rep.patients + ' patients');
+            }
             go({ view: 'list', sectionId: null, search: '' }, true);
             renderSettings();
           }).catch(function (e) { toast('Import failed: ' + friendly(e), true); });

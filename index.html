@@ -446,6 +446,7 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .note{font-size:12.5px;color:var(--muted);line-height:1.7}
 kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:12px}
 </style>
+<script>try{var _vf=parseFloat(localStorage.getItem('vt.font.v1'));if(_vf>=0.85&&_vf<=1.35)document.documentElement.style.zoom=_vf;}catch(e){}</script>
 </head>
 <body>
 <div id="storage-banner" class="pad hidden"></div>
@@ -702,6 +703,19 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       <div id="section-manager"></div>
       <button class="btn sec sm block" id="btn-add-section" style="margin-top:12px">+ New section</button>
       <div class="hint" style="margin-top:8px">Rename any section. Move a patient between sections from their record.</div>
+    </div>
+
+    <div class="section-title">Display</div>
+    <div class="card">
+      <div class="row">
+        <div class="grow">
+          <div class="t">Text size</div>
+          <div class="d" id="font-name">Normal</div>
+        </div>
+        <button class="btn sec sm" id="font-down" type="button" aria-label="Smaller text">A\u2212</button>
+        <button class="btn sec sm" id="font-up" type="button" aria-label="Bigger text">A+</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Changes the text size in this app only. Your phone's own settings are not touched.</div>
     </div>
 
     <div class="section-title">Backup</div>
@@ -1110,6 +1124,34 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (list) list.classList.toggle('grid', layout === 'grid');
     syncLayoutToggle();
   }
+
+  /* ---------------------------- text size ----------------------------
+     The whole stylesheet is in px, so the honest lever is zoom on the root
+     element: it scales text, buttons, tables and the fixed bars together
+     instead of leaving rules behind. */
+  var FONT_STEPS = [
+    { s: 0.9, name: 'Small' },
+    { s: 1, name: 'Normal' },
+    { s: 1.15, name: 'Large' },
+    { s: 1.3, name: 'Extra large' }
+  ];
+  var FONT_KEY = 'vt.font.v1';
+
+  function fontIndex() {
+    var v = 0;
+    try { v = parseFloat(window.localStorage.getItem(FONT_KEY)); } catch (e) {}
+    for (var i = 0; i < FONT_STEPS.length; i++) if (Math.abs(FONT_STEPS[i].s - v) < 0.001) return i;
+    return 1;
+  }
+  function applyFont(i) {
+    i = Math.max(0, Math.min(FONT_STEPS.length - 1, i));
+    var step = FONT_STEPS[i];
+    try { window.localStorage.setItem(FONT_KEY, String(step.s)); } catch (e) {}
+    document.documentElement.style.zoom = (step.s === 1) ? '' : String(step.s);
+    var el = document.getElementById('font-name');
+    if (el) el.textContent = step.name;
+  }
+  function stepFont(dir) { applyFont(fontIndex() + dir); }
 
   function setLayout(v) {
     layout = (v === 'grid') ? 'grid' : 'list';
@@ -3642,6 +3684,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var tag = $('#storage-tag');
     tag.textContent = DB.mode() === 'mem' ? 'Not saved' : 'Saved';
     tag.className = 'tag' + (DB.mode() === 'mem' ? ' danger' : '');
+    var fUp = $('#font-up'), fDown = $('#font-down');
+    if (fUp && !fUp.__vtBound) {
+      fUp.__vtBound = true;
+      fUp.addEventListener('click', function () { stepFont(1); });
+      fDown.addEventListener('click', function () { stepFont(-1); });
+    }
+    applyFont(fontIndex());
   }
 
   function renameSection(id) {

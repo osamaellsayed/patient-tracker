@@ -4163,6 +4163,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
+    var BUILD = '27 Dec 14:10';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -5235,6 +5236,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<button class="btn block" id="gate-go">' + (authMode === 'in' ? 'Sign in' : 'Create account') + '</button>' +
         '<button class="link" id="gate-swap">' + (authMode === 'in' ? 'New here? Create an account' : 'I already have an account') + '</button>' +
         '<div class="msg' + (ok ? ' ok' : '') + '" id="gate-msg">' + esc(msg || '') + '</div>' +
+        '<div class="hint" style="margin-top:8px;opacity:.7">build ' + esc(BUILD) + '</div>' +
         '</div>';
       var go = $('#gate-go');
       var swap = $('#gate-swap');
@@ -5297,19 +5299,96 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return ((e && e.status) ? e.status + ' ' : '') + ((e && e.message) || String(e));
     }
 
-    /* One line that says what the client could see when it decided there was no
-       ward to open. A screenshot of it is enough to tell a missing ward from a
-       ward the account cannot read. */
-    function setupDiag() {
-      var d = window.__vtCloud || {};
-      var cands = d.wardCandidates || [];
-      var line = cands.length
-        ? 'Wards this account can see: ' + cands.length + ' (' + cands.map(function (c) {
-            return (c.patients < 0 ? '?' : c.patients) + ' patients';
-          }).join(', ') + ').'
-        : 'This account cannot see any ward yet.';
-      if (d.wardError) line += ' Read error: ' + d.wardError;
-      return line;
+    /* One line of plain facts about what the server returned for this account.
+       A screenshot of it is enough to tell an empty read from a refused one. */
+    function probe() {
+      var uid = uidOf();
+      var bits = ['build ' + BUILD, 'me ' + (uid ? String(uid).slice(0, 8) : 'unknown')];
+      function check(label, path) {
+        return authed(path).then(function (rows) {
+          bits.push(label + ' ' + ((rows || []).length));
+        }).catch(function (e) {
+          bits.push(label + ' ' + errText(e));
+        });
+      }
+      return check('membership', '/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid))
+        .then(function () { return check('wards', '/rest/v1/wards?select=id&limit=20'); })
+        .then(function () { return check('my wards', '/rest/v1/wards?select=id&created_by=eq.' + enc(uid)); })
+        .then(function () { return bits.join(' · '); })
+        .catch(function () { return bits.join(' · '); });
+    }
+
+    /* The private app keeps its own database on this same origin, so its copy of
+       the patients can be read from here without asking him for a file. */
+    function otherStore() {
+      return new Promise(function (resolve) {
+        function openIt() {
+          try {
+            var req = window.indexedDB.open('vascular-tracker');
+            req.onsuccess = function () {
+              var d = req.result;
+              if (!d.objectStoreNames.contains('kv')) { d.close(); return resolve(null); }
+              resolve({
+                get: function (key) {
+                  return new Promise(function (res) {
+                    try {
+                      var tx = d.transaction('kv', 'readonly');
+                      var r = tx.objectStore('kv').get(key);
+                      r.onsuccess = function () { res(r.result === undefined ? null : r.result); };
+                      r.onerror = function () { res(null); };
+                    } catch (e) { res(null); }
+                  });
+                },
+                close: function () { try { d.close(); } catch (e) {} }
+              });
+            };
+            req.onerror = function () { resolve(null); };
+            req.onblocked = function () { resolve(null); };
+          } catch (e) { resolve(null); }
+        }
+        if (window.indexedDB && window.indexedDB.databases) {
+          window.indexedDB.databases().then(function (list) {
+            var has = (list || []).some(function (x) { return x.name === 'vascular-tracker'; });
+            if (!has) return resolve(null);
+            openIt();
+          }).catch(openIt);
+        } else {
+          openIt();
+        }
+      });
+    }
+
+    function localBackup() {
+      function pack(st, getImg) {
+        var imgs = {}, ids = [];
+        (st.patients || []).forEach(function (p) {
+          (p.images || []).forEach(function (im) { if (im && im.id) ids.push(im.id); });
+        });
+        var seq = Promise.resolve();
+        ids.forEach(function (id) {
+          seq = seq.then(function () {
+            return getImg(id).then(function (v) { if (v) imgs[id] = v; }).catch(function () {});
+          });
+        });
+        return seq.then(function () { return { state: st, images: imgs }; });
+      }
+      return DB.init().then(function () { return DB.get(STATE_KEY); }).then(function (raw) {
+        var st = parse(raw);
+        if (st && st.patients && st.patients.length) {
+          return pack(st, function (id) { return DB.get(IMG_PREFIX + id); });
+        }
+        return otherStore().then(function (store) {
+          if (!store) return null;
+          return store.get('vt.state.v1').then(function (raw2) {
+            var st2 = parse(raw2);
+            if (!st2 || !st2.patients || !st2.patients.length) { store.close(); return null; }
+            return pack(st2, function (id) { return store.get('vt.img.' + id); }).then(function (data) {
+              store.close();
+              return data;
+            });
+          });
+        });
+      }).catch(function () { return null; });
     }
 
     /* Signed in, but the account is in no ward yet. */
@@ -5323,14 +5402,41 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<label for="setup-name">Ward name</label><input id="setup-name" value="Vascular — Sednawy" dir="auto">' +
         '<button class="btn block" id="setup-import">Import the backup file</button>' +
         '<input type="file" id="setup-file" accept="application/json,.json,text/plain" class="hidden">' +
+        '<button class="btn block hidden" id="setup-restore" style="margin-top:10px">Use the patients already on this phone</button>' +
         '<button class="link" id="setup-empty">Start with an empty ward</button>' +
         '<button class="link" id="setup-out" style="color:var(--muted)">Sign out</button>' +
         '<div class="msg" id="setup-msg">' + esc(msg || '') + '</div>' +
         '<div class="hint" id="setup-progress" style="margin-top:10px"></div>' +
-        '<div class="hint" id="setup-diag" style="margin-top:8px;opacity:.7">' + esc(setupDiag()) + '</div>' +
+        '<div class="hint" id="setup-diag" style="margin-top:8px;opacity:.7">Checking this account…</div>' +
         '</div>';
       var out = $('#setup-msg');
       var prog = $('#setup-progress');
+      var diag = $('#setup-diag');
+      probe().then(function (txt) { if (diag && diag.parentNode) diag.textContent = txt; });
+      /* The phone already holds his patients (the private app on this origin),
+         so a restore needs no file and no SQL: one tap and it is in the ward. */
+      var restoreBtn = $('#setup-restore');
+      localBackup().then(function (data) {
+        if (!data || !restoreBtn) return;
+        restoreBtn.textContent = 'Use the ' + data.state.patients.length + ' patients already on this phone';
+        restoreBtn.classList.remove('hidden');
+        restoreBtn.addEventListener('click', function () {
+          restoreBtn.disabled = true;
+          out.textContent = '';
+          prog.textContent = 'Reading this phone…';
+          var name = ($('#setup-name').value || '').trim() || 'Vascular ward';
+          pushBackup(data, { wardName: name, replace: true, onProgress: function (t) { prog.textContent = t; } })
+            .then(function (rep) {
+              prog.textContent = 'Imported ' + rep.patients + ' patients and ' + rep.uploaded + ' images.';
+              enter();
+            })
+            .catch(function (err) {
+              restoreBtn.disabled = false;
+              out.textContent = friendly(err) + ' (' + ((err && err.message) || '') + ')';
+              prog.textContent = '';
+            });
+        });
+      });
       $('#setup-file').addEventListener('change', function (e) {
         var f = e.target.files && e.target.files[0];
         if (!f) return;

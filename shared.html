@@ -4163,11 +4163,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 14:10';
+    var BUILD = '27 Dec 14:25';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
     var WARD_KEY = 'vt.shared.ward.v1';
+    /* Survives a sign-out on purpose: the ward this phone opened last is what
+       makes the next sign-in land in it instead of the setup screen. */
+    var WARD_LAST_KEY = 'vt.shared.ward.last.v1';
     var PEND_KEY = 'vt.shared.pending.v1';
     var IMGS_KEY = 'vt.shared.imgmap.v1';
 
@@ -4332,6 +4335,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       saveSession(null);
       ward = null;
       ls(WARD_KEY, null);
+      /* WARD_LAST_KEY is deliberately left alone. */
       lastSynced = null;
       if (t) {
         fetch(URL_BASE + '/auth/v1/logout', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + t } }).catch(function () {});
@@ -4387,7 +4391,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
        wins; an empty one is only used when nothing else exists. */
     function loadWard() {
       var uid = uidOf();
-      var saved = ls(WARD_KEY);
+      /* The last ward this phone opened, kept across a sign-out: this is what
+         makes a sign-in land in the ward instead of the setup screen. */
+      var saved = ls(WARD_KEY) || ls(WARD_LAST_KEY);
       var roster = [];
       var list = [];
       var seen = {};
@@ -4407,24 +4413,35 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         if (role !== 'owner' && role !== 'editor' && role !== 'viewer') role = 'unknown';
         ward = { id: row.id, name: row.name, role: role, row: row, roles: roster };
         ls(WARD_KEY, row.id);
+        ls(WARD_LAST_KEY, row.id);
         /* only a real viewer is locked out; "unknown" is not the same thing */
         readOnly = (role === 'viewer');
         dbg('ward', { id: row.id, name: row.name, role: role, createdBy: row.created_by, uid: uid });
         return row;
       }
 
-      return authed('/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid))
-        .catch(function (e) { dbg('wardError', 'roster: ' + errText(e)); return []; })
-        .then(function (rows) {
-          roster = rows || [];
-          dbg('rosterRows', roster.length);
-          /* The roster can come back empty when the membership policy will not
-             let this caller see their own row. A ward this user created is
-             always visible (wards_select allows created_by = auth.uid()). */
-          return authed('/rest/v1/wards?select=*&order=created_at.desc&limit=20')
-            .catch(function (e) { dbg('wardError', 'wards: ' + errText(e)); return []; });
-        })
-        .then(function (wards) {
+      /* Two reads start together: the roster, and the ward this phone used last.
+         The remembered ward wins whenever the server hands it back, so a sign-in
+         opens straight into it even if the roster read comes back empty. */
+      var rosterP = authed('/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid))
+        .then(function (rows) { roster = rows || []; dbg('rosterRows', roster.length); return roster; })
+        .catch(function (e) { dbg('wardError', 'roster: ' + errText(e)); return []; });
+      var savedP = saved
+        ? authed('/rest/v1/wards?id=eq.' + enc(saved) + '&select=*')
+            .catch(function (e) { dbg('wardError', 'saved ward: ' + errText(e)); return []; })
+        : Promise.resolve([]);
+
+      return Promise.all([rosterP, savedP]).then(function (both) {
+        var savedRows = both[1] || [];
+        if (savedRows.length) {
+          var row = savedRows[0];
+          var mine = roster.filter(function (r) { return r.ward_id === row.id; })[0];
+          return settle({ id: row.id, role: mine ? mine.role : (row.created_by === uid ? 'owner' : null), row: row });
+        }
+        if (saved) dbg('wardSavedMiss', String(saved).slice(0, 8));
+        return authed('/rest/v1/wards?select=*&order=created_at.desc&limit=20')
+          .catch(function (e) { dbg('wardError', 'wards: ' + errText(e)); return []; })
+          .then(function (wards) {
           (wards || []).forEach(function (w) {
             var mine = roster.filter(function (r) { return r.ward_id === w.id; })[0];
             remember(w.id, mine ? mine.role : (w.created_by === uid ? 'owner' : null), w);
@@ -4455,6 +4472,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             return settle(pick);
           });
         });
+      });
     }
 
     function pullAll() {
@@ -5299,11 +5317,22 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return ((e && e.status) ? e.status + ' ' : '') + ((e && e.message) || String(e));
     }
 
+    /* A ward this phone has used before that the server would not hand back is
+       not the same thing as having no ward, and the screen has to say so. */
+    function rememberNote() {
+      var d = window.__vtCloud || {};
+      if (!d.wardSavedMiss) return '';
+      return '<div class="hint" style="margin-top:6px">This phone remembers ward <bdi>' + esc(d.wardSavedMiss) +
+        '</bdi> but the server did not return it.</div>';
+    }
+
     /* One line of plain facts about what the server returned for this account.
        A screenshot of it is enough to tell an empty read from a refused one. */
     function probe() {
       var uid = uidOf();
       var bits = ['build ' + BUILD, 'me ' + (uid ? String(uid).slice(0, 8) : 'unknown')];
+      var last = ls(WARD_KEY) || ls(WARD_LAST_KEY);
+      bits.push('remembered ' + (last ? String(last).slice(0, 8) : 'none'));
       function check(label, path) {
         return authed(path).then(function (rows) {
           bits.push(label + ' ' + ((rows || []).length));
@@ -5399,6 +5428,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       el.innerHTML = '<div class="box">' +
         '<h1>Set up the ward</h1>' +
         '<p>Signed in as <bdi>' + esc(who) + '</bdi>. Name this ward, then bring in the backup file from the phone app. Everyone you add later sees the same patients.</p>' +
+        rememberNote() +
         '<label for="setup-name">Ward name</label><input id="setup-name" value="Vascular — Sednawy" dir="auto">' +
         '<button class="btn block" id="setup-import">Import the backup file</button>' +
         '<input type="file" id="setup-file" accept="application/json,.json,text/plain" class="hidden">' +

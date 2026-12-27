@@ -1503,6 +1503,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   /* Delete one patient: their images go too, then back to the list. */
   function deletePatientRecord(p) {
     if (!p || !state) return;
+    /* Remember the deletion so a later import of an older file cannot bring
+       this patient back. */
+    if (window.CLOUD && CLOUD.noteDeleted) CLOUD.noteDeleted(p);
     p.images.forEach(function (im) { DB.del(IMG_PREFIX + im.id); });
     state.patients = state.patients.filter(function (x) { return x.id !== p.id; });
     saveState();
@@ -1878,6 +1881,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     target.pmh = ($('#f-pmh').value || '').trim();
     target.notes = ($('#f-notes').value || '').trim();
     saveState();
+    if (!editing && window.CLOUD && CLOUD.forgetDeleted) CLOUD.forgetDeleted(target);
     toast(editing ? 'Changes saved' : 'Patient added');
     go({ view: 'patient', patientId: target.id, tab: 'data', formPatientId: null }, true);
   }
@@ -4163,7 +4167,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 14:55 rev 9';
+    var BUILD = '27 Dec 15:10 rev 10';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4172,6 +4176,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
        makes the next sign-in land in it instead of the setup screen. */
     var WARD_LAST_KEY = 'vt.shared.ward.last.v1';
     var JOIN_KEY = 'vt.shared.join.v1';
+    /* Patients deleted in the app are remembered here, so a later import of
+       an older file does not quietly bring them back. */
+    var TOMB_KEY = 'vt.shared.deleted.v1';
     var PEND_KEY = 'vt.shared.pending.v1';
     var IMGS_KEY = 'vt.shared.imgmap.v1';
 
@@ -4971,6 +4978,25 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       });
     }
 
+    function tombstones() {
+      var list = parse(ls(TOMB_KEY));
+      if (!Array.isArray(list)) return [];
+      var cut = Date.now() - 60 * 86400000;
+      return list.filter(function (t) { return t && t.at && t.at > cut; });
+    }
+    function noteDeleted(p) {
+      if (!p) return;
+      var list = tombstones().filter(function (t) { return t.id !== p.id; });
+      list.push({ id: p.id, name: nameKey(p.name), at: Date.now() });
+      ls(TOMB_KEY, JSON.stringify(list.slice(-400)));
+    }
+    function forgetDeleted(p) {
+      if (!p) return;
+      var k = nameKey(p.name);
+      var list = tombstones().filter(function (t) { return t.id !== p.id && t.name !== k; });
+      ls(TOMB_KEY, JSON.stringify(list));
+    }
+
     function nameKey(n) {
       return String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
     }
@@ -5078,12 +5104,25 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return ready.then(function () {
         if (!opts.replace) return null;
         return currentWardState().then(function (cur) {
+          /* A patient deleted in the app stays deleted: the file is an older
+             copy and must not bring them back. */
+          var gone = tombstones();
+          var goneIds = {}, goneNames = {};
+          gone.forEach(function (t) { if (t.id) goneIds[t.id] = 1; if (t.name) goneNames[t.name] = 1; });
+          var before = st.patients.length;
+          st.patients = st.patients.filter(function (p) {
+            return !goneIds[p.id] && !goneNames[nameKey(p.name)];
+          });
+          report.skipped = before - st.patients.length;
+          report.patients = st.patients.length;
           recon = reconcileWithWard(st, cur);
           report.keptSection = recon.keptSection;
           report.keptDischarged = recon.keptDischarged;
           report.matchedByName = recon.matchedByName;
           dbg('importReconciled', recon);
-          return clearWard(st);
+          /* Nothing is deleted: an import only adds and updates, so a patient
+             the ward has and the file does not mention is left alone. */
+          return true;
         });
       }).then(function () {
         /* sections, in the file's order */
@@ -5206,10 +5245,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       }).then(function () {
         /* Say what the server actually holds, not what we hoped: a partial
            import has to be visible, not hidden behind a success toast. */
-        return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id) + '&select=id&limit=500').then(function (rows) {
-          var got = (rows || []).length;
-          if (got !== st.patients.length) {
-            var err = new Error('the ward holds ' + got + ' of ' + st.patients.length + ' patients after the import');
+        return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id) + '&select=id&limit=2000').then(function (rows) {
+          var have = {};
+          (rows || []).forEach(function (r) { have[r.id] = 1; });
+          var missing = st.patients.filter(function (p) { return !have[p.id]; }).length;
+          if (missing) {
+            var err = new Error(missing + ' of ' + st.patients.length + ' patients are not in the ward after the import');
             err.code = 'import_incomplete';
             throw err;
           }
@@ -5232,6 +5273,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
        and deleting them would leave new patients pointing at nothing. */
     function wipeWard() {
       if (!ward) return Promise.resolve(false);
+      ls(TOMB_KEY, null);
       var keepSections = (state && state.sections) ? JSON.parse(JSON.stringify(state.sections)) : [];
       return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id), { method: 'DELETE' })
         .then(function () { return DB.clearAll(); })
@@ -5510,7 +5552,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           pushBackup(data, { wardName: name, replace: true, onProgress: function (t) { prog.textContent = t; } })
             .then(function (rep) {
               prog.textContent = 'Imported ' + rep.patients + ' patients and ' + rep.uploaded + ' images.' +
-                (rep.keptSection ? ' ' + rep.keptSection + ' kept the section they were moved to.' : '');
+                (rep.keptSection ? ' ' + rep.keptSection + ' kept the section they were moved to.' : '') +
+                (rep.skipped ? ' ' + rep.skipped + ' stayed deleted.' : '');
               enter();
             })
             .catch(function (err) {
@@ -5902,6 +5945,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       schedule: scheduleSync,
       syncNow: syncNow,
       refresh: pullAgain,
+      noteDeleted: noteDeleted,
+      forgetDeleted: forgetDeleted,
       importFromData: importFromData,
       confirmWipe: confirmWipe,
       renderSettingsBlock: renderSettingsBlock,

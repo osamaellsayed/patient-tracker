@@ -4381,40 +4381,78 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       window.__vtCloud[k] = v;
     }
 
+    /* Which ward this account belongs to. A phone can end up with more than one
+       ward when a setup was retried, so the ward that actually holds patients
+       wins; an empty one is only used when nothing else exists. */
     function loadWard() {
       var uid = uidOf();
       var saved = ls(WARD_KEY);
       var roster = [];
-      return authed('/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid)).then(function (rows) {
-        roster = rows || [];
-        dbg('rosterRows', roster.length);
-        var pick = roster.filter(function (r) { return r.ward_id === saved; })[0] || roster[0];
-        if (pick) return pick;
-        /* The roster can come back empty when the membership policy will not let
-           this caller see their own row. A ward this user created is always
-           visible (wards_select allows created_by = auth.uid()), so ask that. */
-        return authed('/rest/v1/wards?select=*&created_by=eq.' + enc(uid) + '&order=created_at.asc').then(function (w) {
-          var row = (w || [])[0];
-          dbg('createdByRows', (w || []).length);
-          if (!row) return null;
-          return { ward_id: row.id, role: 'owner', created_by: row.created_by };
+      var list = [];
+      var seen = {};
+
+      function remember(id, role, row) {
+        if (!id) return;
+        if (seen[id]) { if (row) seen[id].row = row; return; }
+        var item = { id: id, role: role || null, row: row || null, patients: -1 };
+        seen[id] = item;
+        list.push(item);
+      }
+      function settle(item) {
+        var row = item.row;
+        if (!row) { ward = null; dbg('ward', null); return null; }
+        var role = item.role;
+        if (!role && row.created_by && row.created_by === uid) role = 'owner';
+        if (role !== 'owner' && role !== 'editor' && role !== 'viewer') role = 'unknown';
+        ward = { id: row.id, name: row.name, role: role, row: row, roles: roster };
+        ls(WARD_KEY, row.id);
+        /* only a real viewer is locked out; "unknown" is not the same thing */
+        readOnly = (role === 'viewer');
+        dbg('ward', { id: row.id, name: row.name, role: role, createdBy: row.created_by, uid: uid });
+        return row;
+      }
+
+      return authed('/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid))
+        .catch(function () { return []; })
+        .then(function (rows) {
+          roster = rows || [];
+          dbg('rosterRows', roster.length);
+          /* The roster can come back empty when the membership policy will not
+             let this caller see their own row. A ward this user created is
+             always visible (wards_select allows created_by = auth.uid()). */
+          return authed('/rest/v1/wards?select=*&order=created_at.desc&limit=20').catch(function () { return []; });
+        })
+        .then(function (wards) {
+          (wards || []).forEach(function (w) {
+            var mine = roster.filter(function (r) { return r.ward_id === w.id; })[0];
+            remember(w.id, mine ? mine.role : (w.created_by === uid ? 'owner' : null), w);
+          });
+          roster.forEach(function (r) { remember(r.ward_id, r.role, null); });
+          dbg('wardRows', list.length);
+          if (!list.length) { ward = null; dbg('ward', null); return null; }
+          return Promise.all(list.map(function (it) {
+            return authed('/rest/v1/patients?ward_id=eq.' + enc(it.id) + '&select=id&limit=500')
+              .then(function (r) { it.patients = (r || []).length; })
+              .catch(function () { it.patients = -1; });
+          })).then(function () {
+            list.sort(function (a, b) {
+              if (b.patients !== a.patients) return b.patients - a.patients;
+              if (a.id === saved) return -1;
+              if (b.id === saved) return 1;
+              return 0;
+            });
+            dbg('wardCandidates', list.map(function (it) { return { id: it.id, patients: it.patients, role: it.role }; }));
+            return list[0];
+          });
+        })
+        .then(function (pick) {
+          if (!pick) return null;
+          if (pick.row) return settle(pick);
+          return authed('/rest/v1/wards?id=eq.' + enc(pick.id) + '&select=*').then(function (w) {
+            pick.row = (w && w[0]) || null;
+            return settle(pick);
+          });
         });
-      }).then(function (pick) {
-        if (!pick) { ward = null; dbg('ward', null); return null; }
-        return authed('/rest/v1/wards?id=eq.' + enc(pick.ward_id) + '&select=*').then(function (w) {
-          var row = (w && w[0]) || null;
-          if (!row) { ward = null; dbg('ward', null); return null; }
-          var role = pick.role;
-          if (!role && row.created_by && row.created_by === uid) role = 'owner';
-          if (role !== 'owner' && role !== 'editor' && role !== 'viewer') role = 'unknown';
-          ward = { id: row.id, name: row.name, role: role, row: row, roles: roster };
-          ls(WARD_KEY, row.id);
-          /* only a real viewer is locked out; "unknown" is not the same thing */
-          readOnly = (role === 'viewer');
-          dbg('ward', { id: row.id, name: row.name, role: ward.role, createdBy: row.created_by, uid: uid });
-          return row;
-        });
-      });
     }
 
     function pullAll() {
@@ -4660,10 +4698,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }
 
     /* ------------------------------ push ------------------------------ */
-    function post(table, rows, upsert) {
+    function post(table, rows, upsert, conflict) {
       if (!rows.length) return Promise.resolve(null);
       var prefer = upsert ? 'resolution=merge-duplicates,return=minimal' : 'return=minimal';
-      return authed('/rest/v1/' + table, { method: 'POST', body: rows, headers: { Prefer: prefer } });
+      var path = '/rest/v1/' + table + (conflict ? '?on_conflict=' + conflict : '');
+      return authed(path, { method: 'POST', body: rows, headers: { Prefer: prefer } });
     }
     function del(table, ids, col) {
       if (!ids.length) return Promise.resolve(null);
@@ -4908,24 +4947,53 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       });
     }
 
+    /* Emptying the ward before an import has to actually remove the rows. A
+       delete that quietly removed nothing is what made the second import fail on
+       a duplicate key, so the rows are removed by the file's own ids (an earlier
+       attempt may have written them into another ward) and then by the ward, and
+       the result is checked instead of assumed. */
+    function clearWard(st) {
+      var pids = st.patients.map(function (p) { return p.id; }).filter(Boolean);
+      var seq = Promise.resolve();
+      chunks(pids, 40).forEach(function (part) {
+        seq = seq.then(function () {
+          return authed('/rest/v1/patients?id=' + inList(part), { method: 'DELETE' });
+        });
+      });
+      return seq.then(function () {
+        return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id), { method: 'DELETE' });
+      }).then(function () {
+        return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id) + '&select=id&limit=1');
+      }).then(function (left) {
+        if (left && left.length) {
+          var err = new Error('the ward would not let the old patients go');
+          err.code = 'clear_refused';
+          err.detail = 'the delete removed nothing, so the database refused it';
+          throw err;
+        }
+        return true;
+      });
+    }
+
     function pushBackup(data, opts) {
       opts = opts || {};
       var st = normalizeState(JSON.parse(JSON.stringify(data.state)));
       var imgs = data.images || {};
       var report = { patients: st.patients.length, sections: st.sections.length, images: Object.keys(imgs).length, uploaded: 0, failedImages: 0 };
 
-      var ready = ward ? Promise.resolve(ward) : makeWard(opts.wardName || 'Vascular ward');
+      /* An import lands in the ward this account already has, not in a new one:
+         a second ward is how a re-import used to collide with its own rows. */
+      var ready = ward ? Promise.resolve(ward) : loadWard().then(function () {
+        return ward ? ward : makeWard(opts.wardName || 'Vascular ward');
+      });
       return ready.then(function () {
-        if (opts.replace) {
-          return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id), { method: 'DELETE' })
-            .then(function () { return authed('/rest/v1/sections?ward_id=eq.' + enc(ward.id), { method: 'DELETE' }); });
-        }
+        if (opts.replace) return clearWard(st);
         return null;
       }).then(function () {
         /* sections, in the file's order */
         return post('sections', st.sections.map(function (s, i) {
           return { ward_id: ward.id, id: s.id, name: s.name, position: i };
-        }), true);
+        }), true, 'ward_id,id');
       }).then(function () {
         return authed('/rest/v1/wards?id=eq.' + enc(ward.id), {
           method: 'PATCH',
@@ -4994,10 +5062,13 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           });
         });
         var seq = Promise.resolve();
-        [[ 'patient_tests', tests, 60 ], [ 'labs', labs, 60 ], [ 'lab_values', values, 200 ],
-         [ 'updates', updates, 60 ], [ 'todos', todos, 60 ], [ 'meds', meds, 60 ]].forEach(function (job) {
+        /* Every child table is written as an upsert. lab_values has a composite
+           key (lab_id, test_id) and no id column, so it has to name its conflict
+           target: without that a re-import fails on a duplicate key. */
+        [[ 'patient_tests', tests, 60, null ], [ 'labs', labs, 60, null ], [ 'lab_values', values, 200, 'lab_id,test_id' ],
+         [ 'updates', updates, 60, null ], [ 'todos', todos, 60, null ], [ 'meds', meds, 60, null ]].forEach(function (job) {
           chunks(job[1], job[2]).forEach(function (part) {
-            seq = seq.then(function () { return post(job[0], part, job[0] !== 'lab_values'); });
+            seq = seq.then(function () { return post(job[0], part, true, job[3]); });
           });
         });
         return seq;
@@ -5035,6 +5106,18 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           return chunks(imageRows, 60).reduce(function (chain, part) {
             return chain.then(function () { return post('patient_images', part, true); });
           }, Promise.resolve());
+        });
+      }).then(function () {
+        /* Say what the server actually holds, not what we hoped: a partial
+           import has to be visible, not hidden behind a success toast. */
+        return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id) + '&select=id&limit=500').then(function (rows) {
+          var got = (rows || []).length;
+          if (got !== st.patients.length) {
+            var err = new Error('the ward holds ' + got + ' of ' + st.patients.length + ' patients after the import');
+            err.code = 'import_incomplete';
+            throw err;
+          }
+          return report;
         });
       }).then(function () {
         state = st;
@@ -5201,8 +5284,23 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (c === 'ward_create_denied') return 'The database refused to create the ward (' + ((e && e.detail) || 'permission') + '). Sign out, sign in again, and try once more.';
       if (c === 'no_token' || /not signed in/i.test(m)) return 'This phone is not signed in any more. Sign out, sign in again, and try once more.';
       if (c === 'ward_owner_missing') return 'The ward was created but the database did not record you as its owner (' + ((e && e.detail) || '') + '). The owner trigger on the wards table is missing or not firing - tell Osama to re-run the ward owner trigger snippet.';
+      if (c === 'clear_refused') return 'The ward would not let the old patients go, so nothing was changed. The delete permission on patients is missing - tell Osama to re-run the patient policies.';
+      if (c === 'import_incomplete') return 'Only part of the file landed (' + ((e && e.message) || '') + '). Run the import again - it is safe to repeat and replaces what is there.';
+      if (/duplicate key/i.test(m)) return 'Some of those rows were already in the ward. Run the import once more - it now replaces them instead of adding them twice.';
       if (/fetch|network|Failed to fetch/i.test(m)) return 'No connection. Check the internet and try again.';
       return m || 'Something went wrong. Try again.';
+    }
+
+    /* One line that says what the client could see when it decided there was no
+       ward to open. A screenshot of it is enough to tell a missing ward from a
+       ward the account cannot read. */
+    function setupDiag() {
+      var d = window.__vtCloud || {};
+      var cands = d.wardCandidates || [];
+      if (!cands.length) return 'This account cannot see any ward yet.';
+      return 'Wards this account can see: ' + cands.length + ' (' + cands.map(function (c) {
+        return (c.patients < 0 ? '?' : c.patients) + ' patients';
+      }).join(', ') + ').';
     }
 
     /* Signed in, but the account is in no ward yet. */
@@ -5220,6 +5318,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<button class="link" id="setup-out" style="color:var(--muted)">Sign out</button>' +
         '<div class="msg" id="setup-msg">' + esc(msg || '') + '</div>' +
         '<div class="hint" id="setup-progress" style="margin-top:10px"></div>' +
+        '<div class="hint" id="setup-diag" style="margin-top:8px;opacity:.7">' + esc(setupDiag()) + '</div>' +
         '</div>';
       var out = $('#setup-msg');
       var prog = $('#setup-progress');

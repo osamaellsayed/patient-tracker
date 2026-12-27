@@ -4163,7 +4163,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 15:00';
+    var BUILD = '27 Dec 14:05 rev 6';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4374,7 +4374,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       lastError = detail || '';
       var pill = $('#sync-pill');
       if (!pill) return;
-      var label = { synced: 'Synced', saving: 'Saving…', pending: 'Waiting to sync', offline: 'Offline', error: 'Not saved', viewonly: 'View only', idle: '' }[s] || '';
+      /* Quiet by design: syncing runs in the background and a normal save is
+         not worth a badge. Only a failure or being offline gets on screen. */
+      var label = { offline: 'Offline', error: 'Not saved', viewonly: 'View only' }[s] || '';
       pill.className = 'sync-pill ' + s + (label ? '' : ' hidden');
       pill.textContent = label;
       pill.title = detail || label;

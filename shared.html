@@ -4163,7 +4163,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 14:40 rev 8';
+    var BUILD = '27 Dec 14:55 rev 9';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4971,6 +4971,70 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       });
     }
 
+    function nameKey(n) {
+      return String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+
+    /* What the ward holds right now, read before an import replaces it: a move
+       or a discharge done in the app must survive a file built on an older
+       export. */
+    function currentWardState() {
+      var out = { byId: {}, byName: {}, secById: {}, ward: null };
+      return authed('/rest/v1/patients?ward_id=eq.' + enc(ward.id) +
+                    '&select=id,name,section_id,discharged_at&limit=1000')
+        .catch(function () { return []; })
+        .then(function (rows) {
+          (rows || []).forEach(function (p) {
+            out.byId[p.id] = p;
+            var k = nameKey(p.name);
+            if (k && !out.byName[k]) out.byName[k] = p;
+          });
+          return authed('/rest/v1/sections?ward_id=eq.' + enc(ward.id) +
+                        '&select=id,name,position&order=position.asc').catch(function () { return []; });
+        })
+        .then(function (rows) {
+          (rows || []).forEach(function (s) { out.secById[s.id] = s; });
+          return authed('/rest/v1/wards?id=eq.' + enc(ward.id) +
+                        '&select=discharge_section_id,discharged_section_added').catch(function () { return []; });
+        })
+        .then(function (rows) {
+          out.ward = (rows && rows[0]) || null;
+          return out;
+        });
+    }
+
+    /* For a patient the ward already has, the ward's section and its discharge
+       state win over the file; a patient it does not have takes the file's.
+       Clinical content always comes from the file. */
+    function reconcileWithWard(st, cur) {
+      var keptSection = 0, keptDischarged = 0, matchedByName = 0;
+      st.patients.forEach(function (p) {
+        var hit = cur.byId[p.id] || cur.byName[nameKey(p.name)] || null;
+        if (!hit) return;
+        if (hit.id !== p.id) { p.id = hit.id; matchedByName++; }
+        if (hit.section_id) {
+          if (p.sectionId !== hit.section_id) keptSection++;
+          p.sectionId = hit.section_id;
+        }
+        if (hit.discharged_at) {
+          if (p.dischargedAt !== hit.discharged_at) keptDischarged++;
+          p.dischargedAt = hit.discharged_at;
+        }
+      });
+      /* sections the ward already has keep its name and its order; new ones
+         are added after them */
+      st.sections.forEach(function (sec) { if (cur.secById[sec.id]) sec.name = cur.secById[sec.id].name; });
+      var known = st.sections.filter(function (sec) { return cur.secById[sec.id]; })
+        .sort(function (a, b) { return (cur.secById[a.id].position || 0) - (cur.secById[b.id].position || 0); });
+      var fresh = st.sections.filter(function (sec) { return !cur.secById[sec.id]; });
+      st.sections = known.concat(fresh);
+      if (cur.ward) {
+        if (cur.ward.discharge_section_id) st.dischargeSectionId = cur.ward.discharge_section_id;
+        if (cur.ward.discharged_section_added) st.secDischargedAdded = true;
+      }
+      return { keptSection: keptSection, keptDischarged: keptDischarged, matchedByName: matchedByName };
+    }
+
     /* Emptying the ward before an import has to actually remove the rows. A
        delete that quietly removed nothing is what made the second import fail on
        a duplicate key, so the rows are removed by the file's own ids (an earlier
@@ -5010,9 +5074,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       var ready = ward ? Promise.resolve(ward) : loadWard().then(function () {
         return ward ? ward : makeWard(opts.wardName || 'Vascular ward');
       });
+      var recon = null;
       return ready.then(function () {
-        if (opts.replace) return clearWard(st);
-        return null;
+        if (!opts.replace) return null;
+        return currentWardState().then(function (cur) {
+          recon = reconcileWithWard(st, cur);
+          report.keptSection = recon.keptSection;
+          report.keptDischarged = recon.keptDischarged;
+          report.matchedByName = recon.matchedByName;
+          dbg('importReconciled', recon);
+          return clearWard(st);
+        });
       }).then(function () {
         /* sections, in the file's order */
         return post('sections', st.sections.map(function (s, i) {
@@ -5437,7 +5509,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           var name = ($('#setup-name').value || '').trim() || 'Vascular ward';
           pushBackup(data, { wardName: name, replace: true, onProgress: function (t) { prog.textContent = t; } })
             .then(function (rep) {
-              prog.textContent = 'Imported ' + rep.patients + ' patients and ' + rep.uploaded + ' images.';
+              prog.textContent = 'Imported ' + rep.patients + ' patients and ' + rep.uploaded + ' images.' +
+                (rep.keptSection ? ' ' + rep.keptSection + ' kept the section they were moved to.' : '');
               enter();
             })
             .catch(function (err) {

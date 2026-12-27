@@ -391,12 +391,12 @@ table.matrix td.cell.has-val{background:#f7fafd}
 .sheet textarea{font-size:13px;min-height:120px;direction:ltr;text-align:left}
 
 /* ---------- image viewer ---------- */
-.viewer{position:fixed;inset:0;z-index:70;background:#07100f;display:flex;flex-direction:column}
+.viewer{position:fixed;inset:0;z-index:70;background:#07100f;display:flex;flex-direction:column;touch-action:none;overscroll-behavior:none}
 .viewer-bar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;color:#fff;background:rgba(0,0,0,.35)}
 .viewer-bar .grow{flex:1;min-width:0}
 .viewer-bar .t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .viewer-bar .d{font-size:12px;opacity:.8}
-.viewer-body{position:relative;flex:1;display:flex;align-items:stretch;justify-content:center;overflow:hidden;padding:0}
+.viewer-body{position:relative;flex:1;display:flex;align-items:stretch;justify-content:center;overflow:hidden;padding:0;touch-action:none;overscroll-behavior:none}
 .vstage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;overscroll-behavior:contain}
 .vstage img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;transform-origin:center center;will-change:transform}
 .vstage.zoomed img{cursor:grab}
@@ -1451,6 +1451,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
   }
 
   window.addEventListener('popstate', function (e) {
+    if (viewerState) { closeViewer(true); return; }
     applyRoute(e.state || { view: 'list' });
   });
 
@@ -2976,12 +2977,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     viewerCleanup.push(function () { target.removeEventListener(type, fn, opts); });
   }
 
-  function closeViewer() {
+  function closeViewer(fromHistory) {
+    var wasPushed = !!(viewerState && viewerState.pushed);
     viewerCleanup.forEach(function (off) { try { off(); } catch (e) {} });
     viewerCleanup = [];
     viewerState = null;
     var root = $('#viewer-root');
     if (root) root.innerHTML = '';
+    /* The viewer adds one history entry when it opens, so Android's back closes
+       the picture instead of leaving the page. Closing it by hand takes that
+       entry away again. */
+    if (wasPushed && !fromHistory) { try { history.back(); } catch (e) {} }
   }
 
   function viewerPaint() {
@@ -3214,6 +3220,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     viewerOn(body, 'touchstart', function (e) {
       if (!viewerState) return;
+      /* The picture owns the gesture: nothing here may reach the page's own
+         swipe or the browser's back-swipe. */
+      if (e.stopPropagation) e.stopPropagation();
       var z = zoomState();
       var stage = $('#v-stage');
       if (stage) stage.style.transition = 'none';
@@ -3238,6 +3247,11 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     viewerOn(body, 'touchmove', function (e) {
       if (!viewerState) return;
+      if (e.stopPropagation) e.stopPropagation();
+      /* Hold the page still from the first move: if the browser is allowed to
+         decide this is a scroll or an edge-swipe, it takes the gesture away
+         before the viewer can turn it into a change of picture. */
+      if (e.cancelable) e.preventDefault();
       var z = zoomState();
       if (g.mode === 'pinch' && e.touches.length >= 2) {
         if (e.cancelable) e.preventDefault();
@@ -3283,6 +3297,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }, { passive: false });
 
     viewerOn(body, 'touchend', function (e) {
+      if (e.stopPropagation) e.stopPropagation();
       var z = zoomState();
       if (g.mode === 'pinch') {
         if (e.touches && e.touches.length === 1) {
@@ -3379,8 +3394,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (!list.length) return;
     var idx = 0;
     for (var i = 0; i < list.length; i++) if (list[i].id === imgId) idx = i;
-    closeViewer();
-    viewerState = { p: p, list: list, idx: idx, cache: {}, zoomed: false, token: 0, zoom: { s: 1, tx: 0, ty: 0 } };
+    closeViewer(true);
+    viewerState = { p: p, list: list, idx: idx, cache: {}, zoomed: false, token: 0, zoom: { s: 1, tx: 0, ty: 0 }, pushed: false };
+    try { history.pushState({ viewer: 1 }, ''); viewerState.pushed = true; } catch (e) {}
     var root = $('#viewer-root');
     root.innerHTML = '<div class="viewer" id="v-shell">' +
       '<div class="viewer-bar">' +
@@ -4167,7 +4183,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 18:30 rev 12';
+    var BUILD = '27 Dec 19:15 rev 13';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';

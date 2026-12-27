@@ -4163,7 +4163,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 14:25 rev 7';
+    var BUILD = '27 Dec 14:40 rev 8';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -5315,6 +5315,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (c === 'clear_refused') return 'The ward would not let the old patients go, so nothing was changed. The delete permission on patients is missing - tell Osama to re-run the patient policies.';
       if (c === 'import_incomplete') return 'Only part of the file landed (' + ((e && e.message) || '') + '). Run the import again - it is safe to repeat and replaces what is there.';
       if (/duplicate key/i.test(m)) return 'Some of those rows were already in the ward. Run the import once more - it now replaces them instead of adding them twice.';
+      if (c === 'invite_unreadable') return 'The link was saved but this page cannot read it back, so the select policy on ward_invites is refusing. Tell Osama to re-run the invite SQL block.';
       if (/fetch|network|Failed to fetch/i.test(m)) return 'No connection. Check the internet and try again.';
       return m || 'Something went wrong. Try again.';
     }
@@ -5671,13 +5672,31 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         var role = ($('#invite-role').value === 'viewer') ? 'viewer' : 'editor';
         ic.disabled = true;
         var exp = new Date(Date.now() + 7 * 86400000).toISOString();
+        /* PostgREST only hands the inserted row back when the request asks for
+           the representation; without it the insert succeeds and the body is
+           empty, which is what made a working link look like a failed one. */
         authed('/rest/v1/ward_invites?select=id,role,token,expires_at', {
           method: 'POST',
+          headers: { Prefer: 'return=representation' },
           body: [{ ward_id: ward.id, role: role, expires_at: exp }]
         }).then(function (rows) {
+          var first = (rows && rows[0]) || null;
+          if (first && first.token) return first;
+          /* Belt and braces: read the newest link back instead of trusting the
+             insert's echo. */
+          return authed('/rest/v1/ward_invites?ward_id=eq.' + enc(ward.id) +
+                        '&order=created_at.desc&limit=1&select=id,role,token,expires_at')
+            .then(function (back) {
+              var r = (back && back[0]) || null;
+              if (!r || !r.token) {
+                var err = new Error('the link was saved but this page cannot read it back');
+                err.code = 'invite_unreadable';
+                throw err;
+              }
+              return r;
+            });
+        }).then(function (r) {
           ic.disabled = false;
-          var r = (rows && rows[0]) || null;
-          if (!r || !r.token) throw new Error('the link was created but came back empty');
           var link = inviteLink(r.token);
           var out = $('#invite-out');
           out.innerHTML = '<div class="field" style="margin-top:10px"><label for="invite-link">Send this to the team</label>' +

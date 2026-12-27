@@ -3004,7 +3004,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }
     if (foot) {
       foot.textContent = vs.list.length > 1
-        ? 'Pinch or double-tap to zoom \u00b7 swipe left or right for the next image'
+        ? 'Pinch or double-tap to zoom \u00b7 swipe for the next image \u00b7 swipe from an edge to close'
         : 'Pinch or double-tap to zoom';
     }
     var root = $('#viewer-root');
@@ -3194,9 +3194,19 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     if (!body) return;
     var g = {
       on: false, mode: 'idle', x0: 0, y0: 0, dx: 0, axis: null,
-      tapAt: 0, tapX: 0, tapY: 0, touched: 0,
+      tapAt: 0, tapX: 0, tapY: 0, touched: 0, edge: null,
       s0: 1, tx0: 0, ty0: 0, d0: 1, mx0: 0, my0: 0
     };
+
+    /* A drag that starts in the outer strip is the way out of the picture; a
+       drag from the middle turns the page. */
+    var EDGE_FRACTION = 0.15;
+    function edgeOf(clientX) {
+      var w = window.innerWidth || document.documentElement.clientWidth || 360;
+      if (clientX < w * EDGE_FRACTION) return 'left';
+      if (clientX > w * (1 - EDGE_FRACTION)) return 'right';
+      return null;
+    }
 
     function stagePoint(clientX, clientY) {
       var stage = $('#v-stage');
@@ -3242,6 +3252,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       var t = e.touches[0];
       g.on = true; g.mode = 'one';
       g.x0 = t.clientX; g.y0 = t.clientY; g.dx = 0; g.axis = null;
+      g.edge = edgeOf(t.clientX);
       g.s0 = z.s; g.tx0 = z.tx; g.ty0 = z.ty;
     }, { passive: false });
 
@@ -3291,6 +3302,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (e.cancelable) e.preventDefault();
       var stage = $('#v-stage');
       if (!stage) return;
+      if (g.edge) {
+        /* from the outer strip: the picture follows the finger to be dismissed */
+        stage.style.transform = 'translateX(' + g.dx.toFixed(1) + 'px)';
+        stage.style.opacity = String(Math.max(0.35, 1 - Math.abs(g.dx) / 320));
+        return;
+      }
       var vs = viewerState;
       var edge = (g.dx > 0 && vs.idx === 0) || (g.dx < 0 && vs.idx === vs.list.length - 1);
       stage.style.transform = 'translateX(' + (g.dx * (edge ? 0.22 : 0.8)).toFixed(1) + 'px)';
@@ -3328,6 +3345,12 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         return;
       }
       if (z.s > 1.001) { applyZoom(true); return; }
+      if (axis === 'x' && g.edge) {
+        /* an edge drag closes the picture; a short one springs back */
+        if (Math.abs(dx) > 90) { closeViewer(); return; }
+        restStage(true);
+        return;
+      }
       if (axis === 'x' && Math.abs(dx) > 44) { viewerStep(dx < 0 ? 1 : -1); return; }
       restStage(true);
     }, { passive: true });
@@ -3347,6 +3370,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       var stage = $('#v-stage');
       if (stage) stage.style.transition = 'none';
       m.on = true; m.x0 = e.clientX; m.y0 = e.clientY; m.dx = 0; m.dy = 0;
+      m.edge = edgeOf(e.clientX);
       m.tx0 = z.tx; m.ty0 = z.ty;
     });
     viewerOn(window, 'mousemove', function (e) {
@@ -3367,7 +3391,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       m.on = false;
       var z = zoomState();
       if (z.s > 1.001) { applyZoom(true); return; }
-      if (Math.abs(m.dx) > 44) { viewerStep(m.dx < 0 ? 1 : -1); return; }
+      if (m.edge && Math.abs(m.dx) > 90) { closeViewer(); return; }
+      if (!m.edge && Math.abs(m.dx) > 44) { viewerStep(m.dx < 0 ? 1 : -1); return; }
       restStage(true);
     });
 
@@ -4183,7 +4208,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 19:15 rev 13';
+    var BUILD = '27 Dec 19:30 rev 14';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';

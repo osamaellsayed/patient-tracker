@@ -4167,7 +4167,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 15:10 rev 10';
+    var BUILD = '27 Dec 18:05 rev 11';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -5288,10 +5288,20 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     }
 
     /* ------------------------------ team ------------------------------ */
+    /* Emails live in auth.users, which the client cannot read: the roster comes
+       from a definer function that checks the caller is in the ward first. */
     function loadMembers() {
       if (!ward) return Promise.resolve([]);
-      return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&select=user_id,role,created_at')
-        .catch(function () { return []; });
+      return authed('/rest/v1/rpc/ward_members_with_email', { method: 'POST', body: { p_ward: ward.id } })
+        .then(function (rows) {
+          return (rows || []).map(function (r) {
+            return { user_id: r.member_id, email: r.member_email, role: r.member_role, created_at: r.joined_at };
+          });
+        })
+        .catch(function () {
+          return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&select=user_id,role,created_at')
+            .catch(function () { return []; });
+        });
     }
     function addMember(email, role) {
       return authed('/rest/v1/rpc/ward_add_member', { method: 'POST', body: { p_ward: ward.id, p_email: email, p_role: role } });
@@ -5757,9 +5767,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         if (!rows.length) { list.innerHTML = '<div class="d" style="color:var(--muted);font-size:13px">No members yet.</div>'; return; }
         list.innerHTML = rows.map(function (m) {
           var me = m.user_id === uidOf();
-          var short = String(m.user_id).slice(0, 8);
-          return '<div class="team-row"><div class="grow"><div class="t">' + (me ? 'You' : 'Member ' + esc(short)) + '</div>' +
-            '<div class="d">' + esc(m.role) + (me ? ' · this phone' : '') + '</div></div>' +
+          var label = m.email || ('Member ' + String(m.user_id).slice(0, 8));
+          var joined = m.created_at ? ' · joined ' + new Date(m.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+          return '<div class="team-row"><div class="grow"><div class="t" dir="ltr">' + esc(label) + (me ? ' (you)' : '') + '</div>' +
+            '<div class="d">' + esc(m.role) + joined + (me ? ' · this phone' : '') + '</div></div>' +
             (ward.role === 'owner' && !me
               ? '<select data-role="' + esc(m.user_id) + '"><option value="editor"' + (m.role === 'editor' ? ' selected' : '') + '>Editor</option>' +
                 '<option value="viewer"' + (m.role === 'viewer' ? ' selected' : '') + '>Viewer</option>' +

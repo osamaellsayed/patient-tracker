@@ -4163,7 +4163,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 14:05 rev 6';
+    var BUILD = '27 Dec 14:25 rev 7';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4171,6 +4171,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     /* Survives a sign-out on purpose: the ward this phone opened last is what
        makes the next sign-in land in it instead of the setup screen. */
     var WARD_LAST_KEY = 'vt.shared.ward.last.v1';
+    var JOIN_KEY = 'vt.shared.join.v1';
     var PEND_KEY = 'vt.shared.pending.v1';
     var IMGS_KEY = 'vt.shared.imgmap.v1';
 
@@ -5323,6 +5324,52 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return ((e && e.status) ? e.status + ' ' : '') + ((e && e.message) || String(e));
     }
 
+    /* --------------------------- invite links --------------------------- */
+    var joinError = '';
+
+    function joinTokenFromUrl() {
+      try {
+        var m = /[?&]join=([A-Za-z0-9_-]{8,})/.exec(window.location.search || '');
+        return m ? m[1] : null;
+      } catch (e) { return null; }
+    }
+    function stripJoinParam() {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + (window.location.hash || ''));
+      } catch (e) {}
+    }
+    function takeJoinToken() {
+      var t = joinTokenFromUrl();
+      if (t) { ls(JOIN_KEY, t); return t; }
+      return ls(JOIN_KEY);
+    }
+    /* The token is the only thing sent: the ward and the role come from the row
+       the database looks up, never from this page. */
+    function applyPendingJoin() {
+      var token = takeJoinToken();
+      if (!token) return Promise.resolve(false);
+      return authed('/rest/v1/rpc/ward_join', { method: 'POST', body: { p_token: token } })
+        .then(function (res) {
+          var row = Array.isArray(res) ? res[0] : res;
+          ls(JOIN_KEY, null);
+          stripJoinParam();
+          if (row && row.ward_id) {
+            ls(WARD_KEY, row.ward_id);
+            ls(WARD_LAST_KEY, row.ward_id);
+          }
+          dbg('joined', row);
+          toast('You joined ' + ((row && row.ward_name) || 'the ward'));
+          return true;
+        })
+        .catch(function (e) {
+          ls(JOIN_KEY, null);
+          stripJoinParam();
+          joinError = 'The invite link did not work: ' + ((e && e.message) || 'unknown error') + '. Ask for a new link.';
+          dbg('joinError', errText(e));
+          return false;
+        });
+    }
+
     /* A ward this phone has used before that the server would not hand back is
        not the same thing as having no ward, and the screen has to say so. */
     function rememberNote() {
@@ -5356,6 +5403,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     /* Signed in, but the account is in no ward yet. */
     function showSetup(msg) {
       ensureDom();
+      if (!msg && joinError) msg = joinError;
       var el = gateBox();
       var who = (session && session.user && session.user.email) || '';
       el.innerHTML = '<div class="box">' +
@@ -5490,6 +5538,74 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return map[status] || 'Ready.';
     }
 
+    function inviteLink(token) {
+      return window.location.origin + window.location.pathname + '?join=' + token;
+    }
+    function expiryText(iso) {
+      if (!iso) return 'No expiry.';
+      var d = new Date(iso);
+      var days = Math.ceil((d.getTime() - Date.now()) / 86400000);
+      return 'Expires ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) +
+        (days > 0 ? ' (' + days + ' day' + (days === 1 ? '' : 's') + ')' : '');
+    }
+    function copyText(txt, okMsg) {
+      var done = function () { toast(okMsg || 'Copied'); };
+      var fallback = function () {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = txt;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          done();
+        } catch (e) { toast('Copy the link by hand', true); }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done).catch(fallback);
+      } else {
+        fallback();
+      }
+    }
+    function loadInvites() {
+      var box = $('#invite-list');
+      if (!box || !ward) return;
+      authed('/rest/v1/ward_invites?ward_id=eq.' + enc(ward.id) +
+             '&revoked_at=is.null&order=created_at.desc&select=id,role,token,expires_at')
+        .then(function (rows) {
+          rows = (rows || []).filter(function (r) { return !r.expires_at || new Date(r.expires_at) > new Date(); });
+          if (!rows.length) {
+            box.innerHTML = '<div class="d" style="color:var(--muted);font-size:13px">No live links.</div>';
+            return;
+          }
+          box.innerHTML = rows.map(function (r) {
+            return '<div class="team-row"><div class="grow"><div class="t">' +
+              esc(r.role === 'viewer' ? 'Viewer link' : 'Editor link') + '</div>' +
+              '<div class="d">' + esc(expiryText(r.expires_at)) + '</div></div>' +
+              '<button class="btn sec sm" data-copy="' + esc(r.token) + '">Copy</button>' +
+              '<button class="btn danger-ghost sm" data-revoke="' + esc(r.id) + '">Revoke</button></div>';
+          }).join('');
+          $$('[data-copy]', box).forEach(function (b) {
+            b.addEventListener('click', function () { copyText(inviteLink(b.getAttribute('data-copy')), 'Link copied'); });
+          });
+          $$('[data-revoke]', box).forEach(function (b) {
+            b.addEventListener('click', function () {
+              authed('/rest/v1/ward_invites?id=eq.' + enc(b.getAttribute('data-revoke')), {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: { revoked_at: new Date().toISOString() }
+              }).then(function () { toast('Link revoked'); loadInvites(); })
+                .catch(function (e) { toast(friendly(e), true); });
+            });
+          });
+        })
+        .catch(function (e) {
+          box.innerHTML = '<div class="d" style="color:var(--muted);font-size:13px">' + esc(errText(e)) + '</div>';
+        });
+    }
+
     function renderTeam() {
       var box = $('#team-box');
       if (!box || !ward) return;
@@ -5501,7 +5617,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             '<input class="input" id="team-email" type="email" dir="ltr" placeholder="colleague@hospital.com"></div>' +
             '<div class="row" style="gap:8px"><select class="input" id="team-role" style="max-width:130px"><option value="editor">Editor</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select>' +
             '<button class="btn sm" id="team-add">Add</button></div>' +
-            '<div class="hint" style="margin-top:6px">They must create an account in this app first, then you add them here.</div>'
+            '<div class="hint" style="margin-top:6px">They must create an account in this app first, then you add them here.</div>' +
+            '<div class="row" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">' +
+              '<div class="grow"><div class="t">Invite link</div>' +
+              '<div class="d">Anyone who opens the link can join this ward.</div></div></div>' +
+            '<div class="row" style="gap:8px"><select class="input" id="invite-role" style="max-width:130px"><option value="editor">Editor</option><option value="viewer">Viewer</option></select>' +
+              '<button class="btn sm" id="invite-create">Create invite link</button></div>' +
+            '<div id="invite-out"></div>' +
+            '<div id="invite-list" style="margin-top:10px"></div>'
           : '');
       loadMembers().then(function (rows) {
         var list = $('#team-list');
@@ -5535,6 +5658,35 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           });
         });
       });
+      var ic = $('#invite-create');
+      if (ic) ic.addEventListener('click', function () {
+        var role = ($('#invite-role').value === 'viewer') ? 'viewer' : 'editor';
+        ic.disabled = true;
+        var exp = new Date(Date.now() + 7 * 86400000).toISOString();
+        authed('/rest/v1/ward_invites?select=id,role,token,expires_at', {
+          method: 'POST',
+          body: [{ ward_id: ward.id, role: role, expires_at: exp }]
+        }).then(function (rows) {
+          ic.disabled = false;
+          var r = (rows && rows[0]) || null;
+          if (!r || !r.token) throw new Error('the link was created but came back empty');
+          var link = inviteLink(r.token);
+          var out = $('#invite-out');
+          out.innerHTML = '<div class="field" style="margin-top:10px"><label for="invite-link">Send this to the team</label>' +
+            '<input class="input" id="invite-link" dir="ltr" readonly value="' + esc(link) + '"></div>' +
+            '<div class="row" style="gap:8px"><button class="btn sm" id="invite-copy">Copy link</button></div>' +
+            '<div class="hint" style="margin-top:6px">Anyone with this link can join as ' + esc(role) + '. ' + esc(expiryText(r.expires_at)) + '.</div>';
+          $('#invite-copy').addEventListener('click', function () { copyText(link, 'Link copied'); });
+          loadInvites();
+        }).catch(function (e) {
+          ic.disabled = false;
+          var out = $('#invite-out');
+          if (out) out.innerHTML = '<div class="hint" style="margin-top:8px;color:var(--danger)">' + esc(errText(e)) + '</div>';
+          toast(friendly(e), true);
+        });
+      });
+      loadInvites();
+
       var add = $('#team-add');
       if (add) add.addEventListener('click', function () {
         var email = ($('#team-email').value || '').trim();
@@ -5558,6 +5710,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     var hydrated = false;
     function start(onReady) {
       ensureDom();
+      /* An invite link arrives as ?join=<token>. It is kept on the device so it
+         still applies after the sign-up / confirmation round trip. */
+      var fromUrl = joinTokenFromUrl();
+      if (fromUrl) ls(JOIN_KEY, fromUrl);
       loadSession();
       imgPath = parse(ls(IMGS_KEY)) || {};
       if (!session) { showGate(''); return; }
@@ -5572,7 +5728,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
     function afterAuth(onReady) {
       setStatus('idle');
-      return loadWard().then(function () {
+      return applyPendingJoin().then(function () { return loadWard(); }).then(function () {
         if (!ward) { showSetup(''); return null; }
         return pullAll().then(function (rows) {
           state = normalizeState(stateFromRows(ward.row, rows));

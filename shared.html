@@ -4413,14 +4413,15 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       }
 
       return authed('/rest/v1/ward_members?select=ward_id,role&user_id=eq.' + enc(uid))
-        .catch(function () { return []; })
+        .catch(function (e) { dbg('wardError', 'roster: ' + errText(e)); return []; })
         .then(function (rows) {
           roster = rows || [];
           dbg('rosterRows', roster.length);
           /* The roster can come back empty when the membership policy will not
              let this caller see their own row. A ward this user created is
              always visible (wards_select allows created_by = auth.uid()). */
-          return authed('/rest/v1/wards?select=*&order=created_at.desc&limit=20').catch(function () { return []; });
+          return authed('/rest/v1/wards?select=*&order=created_at.desc&limit=20')
+            .catch(function (e) { dbg('wardError', 'wards: ' + errText(e)); return []; });
         })
         .then(function (wards) {
           (wards || []).forEach(function (w) {
@@ -5291,16 +5292,24 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       return m || 'Something went wrong. Try again.';
     }
 
+    function errText(e) {
+      if (!e) return 'unknown';
+      return ((e && e.status) ? e.status + ' ' : '') + ((e && e.message) || String(e));
+    }
+
     /* One line that says what the client could see when it decided there was no
        ward to open. A screenshot of it is enough to tell a missing ward from a
        ward the account cannot read. */
     function setupDiag() {
       var d = window.__vtCloud || {};
       var cands = d.wardCandidates || [];
-      if (!cands.length) return 'This account cannot see any ward yet.';
-      return 'Wards this account can see: ' + cands.length + ' (' + cands.map(function (c) {
-        return (c.patients < 0 ? '?' : c.patients) + ' patients';
-      }).join(', ') + ').';
+      var line = cands.length
+        ? 'Wards this account can see: ' + cands.length + ' (' + cands.map(function (c) {
+            return (c.patients < 0 ? '?' : c.patients) + ' patients';
+          }).join(', ') + ').'
+        : 'This account cannot see any ward yet.';
+      if (d.wardError) line += ' Read error: ' + d.wardError;
+      return line;
     }
 
     /* Signed in, but the account is in no ward yet. */

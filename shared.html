@@ -4257,7 +4257,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '27 Dec 19:20 rev 16';
+    var BUILD = '28 Dec 14:55 rev 17';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4423,6 +4423,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             saveSession(session);
             return { needsConfirm: false };
           }
+          /* Confirmation is off, so a new account comes back signed in. An email
+             that already has an account comes back with no session and no
+             identities - that empty list is the only signal Supabase gives. */
+          if (data.user && data.user.identities && data.user.identities.length === 0) return { exists: true };
           return { needsConfirm: true };
         });
       });
@@ -5498,6 +5502,16 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         go.textContent = authMode === 'in' ? 'Signing in…' : 'Creating the account…';
         var call = authMode === 'in' ? signIn(email, pw) : signUp(email, pw);
         call.then(function (r) {
+          if (r && r.exists) {
+            out.className = 'msg';
+            out.textContent = 'That email already has an account. Sign in instead.';
+            authMode = 'in';
+            go.disabled = false;
+            go.textContent = 'Sign in';
+            if (swap) swap.textContent = 'New here? Create an account';
+            if (pass) pass.focus();
+            return;
+          }
           if (r && r.needsConfirm) {
             out.className = 'msg ok';
             out.textContent = 'Account created. Open the email from the ward and tap the confirmation link, then sign in here.';
@@ -5531,6 +5545,10 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (c === 'invalid_credentials' || /invalid login credentials/i.test(m)) return 'Wrong email or password.';
       if (c === 'user_already_exists' || /already registered/i.test(m)) return 'That email already has an account. Sign in instead.';
       if (c === 'weak_password' || /password should be/i.test(m)) return 'Use at least 6 characters for the password.';
+      /* Two different Supabase 429s used to read the same here, so a blocked
+         sign-up could not be told apart from a blocked connection. */
+      if (c === 'over_email_send_rate_limit' || /email rate limit/i.test(m)) return 'The ward has used up its email allowance for this hour (2 an hour). Wait until the hour is up, then try again.';
+      if (c === 'over_request_rate_limit' || /too many requests/i.test(m)) return 'Too many tries from this connection. Wait five minutes, then try once more.';
       if (/rate limit|too many/i.test(m)) return 'Too many attempts just now. Wait a minute and try again.';
       if (c === 'ward_create_denied') return 'The database refused to create the ward (' + ((e && e.detail) || 'permission') + '). Sign out, sign in again, and try once more.';
       if (c === 'no_token' || /not signed in/i.test(m)) return 'This phone is not signed in any more. Sign out, sign in again, and try once more.';

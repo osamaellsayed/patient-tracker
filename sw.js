@@ -1,4 +1,4 @@
-var CACHE = 'patient-tracker-shell-v23';
+var CACHE = 'patient-tracker-shell-v24';
 var SHELL = ['./', './index.html', './shared.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './heic2any.min.js'];
 
 self.addEventListener('install', function (e) {

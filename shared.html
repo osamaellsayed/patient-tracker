@@ -354,6 +354,7 @@ table.matrix td.cell.has-val{background:#f7fafd}
   box-shadow:var(--shadow);display:block;width:100%;
 }
 .img-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.img-tile .img-miss{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 10px;text-align:center;color:#cfd8e3;font-size:12px}
 .img-tile .cap{
   position:absolute;inset-inline:0;bottom:0;padding:14px 8px 6px;color:#fff;font-size:11.5px;
   background:linear-gradient(to top,rgba(4,16,20,.88),rgba(4,16,20,0));
@@ -1134,6 +1135,8 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
 
   var STATE_KEY = 'vt.shared.state.v1';
   var IMG_PREFIX = 'vt.shared.img.';
+  var THUMB_PREFIX = 'vt.shared.imgthumb.';   /* the small copy the grid shows */
+  var THUMB_MAX = 480;                        /* longest side of that small copy */
   var LAYOUT_KEY = 'vt.shared.layout.v1';
 
   /* How patients are shown: rows one under another, or squares side by side.
@@ -3019,13 +3022,63 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     return p.images.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
   }
 
+  /* Older images have no small copy yet. Make one from the copy already on
+     this phone, and only reach for the network when there is none - then one
+     picture at a time, a few per visit, so the tab never saturates the line. */
+  var thumbTried = {}, thumbNetBudget = 4;
+
+  function toDataUrl(src) {
+    if (!src) return Promise.resolve(null);
+    if (src.indexOf('data:') === 0) return Promise.resolve(src);
+    return fetch(src).then(function (r) { return r.blob(); }).then(function (blob) {
+      return new Promise(function (resolve) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(fr.result); };
+        fr.onerror = function () { resolve(null); };
+        fr.readAsDataURL(blob);
+      });
+    }).catch(function () { return null; });
+  }
+
+  function backfillThumbs(ids) {
+    var queue = ids.filter(function (id) { return id && !thumbTried[id]; });
+    var i = 0;
+    function one(id) {
+      return DB.get(THUMB_PREFIX + id).then(function (have) {
+        if (have) return null;
+        return DB.get(IMG_PREFIX + id).then(function (fullData) {
+          if (fullData) return CLOUD.ensureThumb(id, fullData);
+          if (thumbNetBudget <= 0) return null;
+          thumbNetBudget--;
+          return getImage(id).then(function (src) {
+            return toDataUrl(src).then(function (dataUrl) {
+              if (!dataUrl) return null;
+              return DB.set(IMG_PREFIX + id, dataUrl).then(function () {
+                return CLOUD.ensureThumb(id, dataUrl);
+              });
+            });
+          });
+        });
+      }).catch(function () { return null; });
+    }
+    function step() {
+      if (i >= queue.length) return Promise.resolve();
+      var id = queue[i++];
+      thumbTried[id] = true;
+      return one(id).then(step);
+    }
+    return step();
+  }
+
   function renderImagingTab(p) {
     var el = $('#tab-imaging');
     var sorted = sortedImages(p);
     var grid = sorted.length
       ? '<div class="img-grid">' + sorted.map(function (im) {
         return '<button class="img-tile" data-img="' + esc(im.id) + '">' +
-          '<img alt="' + esc(im.label || im.type || 'image') + '" data-src-img="' + esc(im.id) + '">' +
+          '<img alt="' + esc(im.label || im.type || 'image') + '" loading="lazy" decoding="async"' +
+          ' width="480" height="360" data-src-img="' + esc(im.id) + '">' +
+          '<span class="img-miss hidden">Could not load</span>' +
           '<div class="cap"><b>' + esc(im.type || 'image') + '</b><span>' + esc(fmtShort(im.date)) + '</span></div>' +
           '</button>';
       }).join('') + '</div>'
@@ -3035,13 +3088,42 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       '<button class="btn block" id="btn-add-img" style="margin-top:14px">+ Add image</button>' +
       '<div class="hint" style="margin-top:10px">Images stay on this phone. Tap one to open it full screen, then pinch or double-tap to zoom in, drag to move around, and swipe left or right for the next image. Swipe on the page itself to go back to Labs or forward to Medications.</div>';
 
+    /* Each tile asks for the small copy first and only falls back to the full
+       picture when that is not there. A tile that cannot be shown says so
+       instead of sitting on a broken-image icon. */
     $$('[data-src-img]', el).forEach(function (img) {
       var id = img.getAttribute('data-src-img');
-      getImage(id).then(function (data) { if (data) img.src = data; });
+      var tile = img.parentNode;
+      function miss(why) {
+        if (tile) {
+          tile.classList.add('missed');
+          var m = $('.img-miss', tile);
+          if (m) m.classList.remove('hidden');
+        }
+        try { console.warn('image ' + id + ': ' + why); } catch (e) {}
+      }
+      function full() {
+        img.setAttribute('data-try', 'full');
+        return getImage(id).then(function (src) {
+          if (src) { img.src = src; return true; }
+          miss('no copy on this phone and no link from the ward');
+          return false;
+        }).catch(function (e) { miss((e && e.message) || 'could not sign the image'); return false; });
+      }
+      img.onerror = function () {
+        if (img.getAttribute('data-try') === 'full') { miss('download failed'); return; }
+        full();
+      };
+      img.setAttribute('data-try', 'thumb');
+      getThumb(id).then(function (src) {
+        if (src) { img.src = src; return null; }
+        return full();
+      }).catch(function (e) { miss((e && e.message) || 'lookup failed'); });
     });
     $$('.img-tile', el).forEach(function (b) {
       b.addEventListener('click', function () { openViewer(p, b.getAttribute('data-img')); });
     });
+    backfillThumbs(sorted.map(function (im) { return im.id; }));
     $('#btn-add-img', el).addEventListener('click', function () {
       route.imageDraft = { patientId: p.id, dataUrl: null, w: 0, h: 0 };
       go({ view: 'imgform', patientId: p.id });
@@ -3562,6 +3644,31 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         reject(new Error('That file is not a readable image'));
       };
       img.src = url;
+    });
+  }
+
+  /* A small copy of an image for the grid: longest side THUMB_MAX, JPEG. It
+     works from a data URL, so it can be made from the phone's own copy without
+     touching the network. */
+  function makeThumb(dataUrl) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error('no size');
+          var scale = Math.min(1, THUMB_MAX / Math.max(w, h));
+          var tw = Math.max(1, Math.round(w * scale)), th = Math.max(1, Math.round(h * scale));
+          var c = document.createElement('canvas');
+          c.width = tw; c.height = th;
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, tw, th);
+          ctx.drawImage(img, 0, 0, tw, th);
+          resolve({ dataUrl: c.toDataURL('image/jpeg', 0.6), w: tw, h: th });
+        } catch (e) { reject(e); }
+      };
+      img.onerror = function () { reject(new Error('thumb: unreadable image')); };
+      img.src = dataUrl;
     });
   }
 
@@ -4297,7 +4404,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '29 Dec 19:40 rev 21';
+    var BUILD = '29 Dec 20:05 rev 22';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4718,23 +4825,32 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       });
     }
 
+    /* The phone's own copy comes first: a picture already on the device needs
+       no signing and no download, which is what makes the ward work offline and
+       makes a second visit instant. The network is only asked when the device
+       does not have the image. */
     function getImage(id) {
       if (imgMem[id]) return Promise.resolve(imgMem[id]);
-      var hit = imgUrl[id];
-      if (hit && hit.exp > Date.now() + 60000) return Promise.resolve(hit.url);
-      var path = imgPath[id];
-      if (path && session) {
+      return DB.get(IMG_PREFIX + id).then(function (local) {
+        if (local) return local;
+        var hit = imgUrl[id];
+        if (hit && hit.exp > Date.now() + 60000) return hit.url;
+        var path = imgPath[id];
+        if (!path || !session) return null;
         return signPath(path).then(function (url) {
           imgUrl[id] = { url: url, exp: Date.now() + 3300 * 1000 };
           return url;
-        }).catch(function () { return DB.get(IMG_PREFIX + id); });
-      }
-      return DB.get(IMG_PREFIX + id);
+        });
+      });
     }
 
     function dataUrlToBlob(dataUrl) {
       return fetch(dataUrl).then(function (r) { return r.blob(); });
     }
+
+    /* An image never changes once it has an id, so it is cached for a year and
+       marked immutable: a phone that has seen it once does not fetch it again. */
+    var UPLOAD_CACHE = '31536000';
 
     function uploadImage(id, patientId, dataUrl) {
       var path = ward.id + '/' + patientId + '/' + id + '.jpg';
@@ -4746,7 +4862,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             Authorization: 'Bearer ' + session.access_token,
             'Content-Type': 'image/jpeg',
             'x-upsert': 'true',
-            'cache-control': '3600'
+            'cache-control': UPLOAD_CACHE
           },
           body: blob
         }).then(function (res) {
@@ -4755,9 +4871,65 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           }
           imgPath[id] = path;
           ls(IMGS_KEY, JSON.stringify(imgPath));
-          return { path: path, bytes: blob.size };
+          /* the small copy rides along, best effort: without it the grid still
+             works, it just downloads the original for that tile */
+          return ensureThumb(id, dataUrl).then(function () {
+            return { path: path, bytes: blob.size };
+          });
         });
       });
+    }
+
+    /* The small copy lives beside the original as <id>.thumb.jpg, so any phone
+       can fetch ~30KB for a tile instead of the full file. */
+    function thumbPathOf(path) {
+      if (!path) return null;
+      return /\.jpg$/i.test(path) ? path.replace(/\.jpg$/i, '.thumb.jpg') : path + '.thumb.jpg';
+    }
+
+    function uploadThumb(path, dataUrl) {
+      return dataUrlToBlob(dataUrl).then(function (blob) {
+        return fetch(URL_BASE + '/storage/v1/object/patient-images/' + path.split('/').map(enc).join('/'), {
+          method: 'POST',
+          headers: {
+            apikey: ANON,
+            Authorization: 'Bearer ' + session.access_token,
+            'Content-Type': 'image/jpeg',
+            'x-upsert': 'true',
+            'cache-control': UPLOAD_CACHE
+          },
+          body: blob
+        }).then(function (res) {
+          if (!res.ok) throw new Error('thumb upload ' + res.status);
+          return true;
+        });
+      });
+    }
+
+    /* Keep this phone's small copy, and put one in the ward if there is not one
+       already. Never rejects: a missing thumb only means a slower tile. */
+    function ensureThumb(id, dataUrl) {
+      return DB.get(THUMB_PREFIX + id).then(function (have) {
+        if (have) return have;
+        if (!dataUrl) return null;
+        return makeThumb(dataUrl).then(function (t) {
+          return DB.set(THUMB_PREFIX + id, t.dataUrl).then(function () { return t.dataUrl; });
+        });
+      }).then(function (thumb) {
+        if (!thumb || !imgPath[id] || !session) return thumb;
+        return uploadThumb(thumbPathOf(imgPath[id]), thumb).then(function () { return thumb; });
+      }).catch(function () { return null; });
+    }
+
+    /* What the grid asks for: the phone's small copy, else a signed link to the
+       ward's small copy (the tile falls back to the full image if that 404s). */
+    function getThumb(id) {
+      return DB.get(THUMB_PREFIX + id).then(function (local) {
+        if (local) return local;
+        var path = thumbPathOf(imgPath[id]);
+        if (!path || !session) return null;
+        return signPath(path).catch(function () { return null; });
+      }).catch(function () { return null; });
     }
 
     /* Make sure every image on screen can be shown offline and can be put in
@@ -6122,6 +6294,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       active: function () { return !!session; },
       hydrated: function () { return hydrated; },
       getImage: getImage,
+      ensureThumb: ensureThumb,
       rememberImage: function (id, dataUrl) { if (dataUrl) imgMem[id] = dataUrl; },
       recallImage: function (id) { return imgMem[id] || null; },
       cacheAllImages: cacheAllImages,

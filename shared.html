@@ -354,6 +354,7 @@ table.matrix td.cell.has-val{background:#f7fafd}
   box-shadow:var(--shadow);display:block;width:100%;
 }
 .img-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.img-tile.missed img{display:none}
 .img-tile .img-miss{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 10px;text-align:center;color:#cfd8e3;font-size:12px}
 .img-tile .cap{
   position:absolute;inset-inline:0;bottom:0;padding:14px 8px 6px;color:#fff;font-size:11.5px;
@@ -3017,6 +3018,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
      Imaging
      ===================================================================== */
   function getImage(id) { return CLOUD.getImage(id); }
+  function getThumb(id) { return CLOUD.getThumb(id); }
 
   function sortedImages(p) {
     return p.images.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
@@ -3095,6 +3097,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       var id = img.getAttribute('data-src-img');
       var tile = img.parentNode;
       function miss(why) {
+        img.onerror = null;
+        try { img.removeAttribute('src'); } catch (e) {}
+        img.style.display = 'none';
         if (tile) {
           tile.classList.add('missed');
           var m = $('.img-miss', tile);
@@ -4404,7 +4409,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '29 Dec 20:05 rev 22';
+    var BUILD = '29 Dec 20:15 rev 23';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -6295,6 +6300,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       hydrated: function () { return hydrated; },
       getImage: getImage,
       ensureThumb: ensureThumb,
+      getThumb: getThumb,
       rememberImage: function (id, dataUrl) { if (dataUrl) imgMem[id] = dataUrl; },
       recallImage: function (id) { return imgMem[id] || null; },
       cacheAllImages: cacheAllImages,

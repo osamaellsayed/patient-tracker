@@ -236,6 +236,11 @@ input[type=search]{-webkit-appearance:none;appearance:none}
 .fact.stack{display:block;padding:11px 0}
 .fact.stack .k{display:block;margin:0 0 4px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
 .fact.stack .v{display:block}
+/* The Notes field is a running log with an entry per day. Each entry sits in
+   its own box so the days read apart instead of running together. */
+.fact.stack .v.notes-days{display:flex;flex-direction:column;gap:9px}
+.note-day{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:#f7f9fd;font-size:15px}
+.note-date{color:var(--primary);font-weight:700}
 
 /* ---------- record journal: today's updates + to do tomorrow ---------- */
 .jsec{margin-top:2px}
@@ -2283,6 +2288,30 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     return '<div class="fact' + (stack ? ' stack' : '') + '"><span class="k">' + esc(k) + '</span>' + val + '</div>';
   }
 
+  /* A Notes line that opens a day: 17/12, 17/12/2026, 2026-12-17, Day 3,
+     17 Dec. Anything else belongs to the entry above it. */
+  var NOTE_DAY = /^\s*(\d{1,2}[\/\-.]\d{1,2}(?:[\/\-.]\d{2,4})?|\d{4}-\d{2}-\d{2}|day\s*\d+|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)(\s*[:\-\u2013\u2014]?)/i;
+
+  function notesBlock(v) {
+    var text = (v === null || v === undefined) ? '' : String(v);
+    if (!text.trim()) return factRow('Notes', v, '', true);
+    var blocks = [], cur = null;
+    text.split(/\r?\n/).forEach(function (ln) {
+      if (!ln.trim()) return;
+      var m = NOTE_DAY.exec(ln);
+      if (!cur || m) { cur = { head: m ? m[0].replace(/\s+$/, '') : '', lines: [] }; blocks.push(cur); }
+      var body = (m ? ln.slice(m[0].length) : ln).replace(/^\s+|\s+$/g, '');
+      if (body) cur.lines.push(body);
+    });
+    if (!blocks.length) return factRow('Notes', v, '', true);
+    var html = blocks.map(function (b) {
+      return '<div class="note-day" dir="auto">' +
+        (b.head ? '<b class="note-date">' + esc(b.head) + '</b>' + (b.lines.length ? ' ' : '') : '') +
+        esc(b.lines.join('\n')) + '</div>';
+    }).join('');
+    return '<div class="fact stack"><span class="k">Notes</span><span class="v notes-days">' + html + '</span></div>';
+  }
+
   function renderDataTab(p) {
     var el = $('#tab-data');
     var labCount = p.labs.length;
@@ -2306,7 +2335,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       factRow('Diagnosis', p.diagnosis, '', true) +
       factRow('History', p.history, '', true) +
       factRow('Past medical history', p.pmh, '', true) +
-      factRow('Notes', p.notes, '', true) +
+      notesBlock(p.notes) +
       '</div>' +
       '<div class="divider"></div>' +
       '<div class="btn-row">' +
@@ -4268,7 +4297,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '29 Dec 19:10 rev 19';
+    var BUILD = '29 Dec 19:30 rev 20';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';

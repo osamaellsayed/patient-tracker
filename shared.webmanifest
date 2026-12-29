@@ -1,6 +1,6 @@
 {
-  "name": "WARD TRACKER 7",
-  "short_name": "WARD TRACKER 7",
+  "name": "WARD 7",
+  "short_name": "WARD 7",
   "id": "/patient-tracker/shared.html",
   "start_url": "/patient-tracker/shared.html",
   "scope": "/patient-tracker/",

@@ -4473,7 +4473,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '30 Dec 10:10 rev 27';
+    var BUILD = '30 Dec 14:40 rev 28';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -5690,12 +5690,31 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     function addMember(email, role) {
       return authed('/rest/v1/rpc/ward_add_member', { method: 'POST', body: { p_ward: ward.id, p_email: email, p_role: role } });
     }
+    /* The database answers a refused UPDATE or DELETE with success and no rows
+       touched, so a change the row-level security blocks used to look like a
+       change that worked. Ask for the affected rows and treat an empty answer
+       as a refusal, with the reason shown to him. */
+    function memberWriteRefused(action) {
+      var e = new Error(action === 'role'
+        ? 'The role was not changed.'
+        : 'That member was not removed.');
+      e.code = 'member_write_refused';
+      return e;
+    }
     function removeMember(userId) {
-      return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&user_id=eq.' + enc(userId), { method: 'DELETE' });
+      return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&user_id=eq.' + enc(userId), {
+        method: 'DELETE', headers: { Prefer: 'return=representation' }
+      }).then(function (rows) {
+        if (!Array.isArray(rows) || !rows.length) throw memberWriteRefused('remove');
+        return rows;
+      });
     }
     function setMemberRole(userId, role) {
       return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&user_id=eq.' + enc(userId), {
-        method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: { role: role }
+        method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { role: role }
+      }).then(function (rows) {
+        if (!Array.isArray(rows) || !rows.length) throw memberWriteRefused('role');
+        return rows;
       });
     }
     function renameWard(name) {
@@ -5837,6 +5856,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (c === 'clear_refused') return 'The ward would not let the old patients go, so nothing was changed. The delete permission on patients is missing - tell Osama to re-run the patient policies.';
       if (c === 'import_incomplete') return 'Only part of the file landed (' + ((e && e.message) || '') + '). Run the import again - it is safe to repeat and replaces what is there.';
       if (/duplicate key/i.test(m)) return 'Some of those rows were already in the ward. Run the import once more - it now replaces them instead of adding them twice.';
+      if (c === 'member_write_refused') return m + ' Nothing changed: the database refused it. The team permissions block has to be run once in Supabase.';
       if (c === 'invite_unreadable') return 'The link was saved but this page cannot read it back, so the select policy on ward_invites is refusing. Tell Osama to re-run the invite SQL block.';
       if (/fetch|network|Failed to fetch/i.test(m)) return 'No connection. Check the internet and try again.';
       return m || 'Something went wrong. Try again.';
@@ -6189,14 +6209,14 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         $$('[data-role]', list).forEach(function (sel) {
           sel.addEventListener('change', function () {
             setMemberRole(sel.getAttribute('data-role'), sel.value).then(function () { toast('Role changed'); renderTeam(); })
-              .catch(function (e) { toast(friendly(e), true); });
+              .catch(function (e) { toast(friendly(e), true); renderTeam(); });
           });
         });
         $$('[data-rm]', list).forEach(function (b) {
           b.addEventListener('click', function () {
             var id = b.getAttribute('data-rm');
             confirmDialog('Remove from the ward', 'They stop seeing these patients.', 'Remove', function () {
-              removeMember(id).then(function () { toast('Removed'); renderTeam(); }).catch(function (e) { toast(friendly(e), true); });
+              removeMember(id).then(function () { toast('Removed'); renderTeam(); }).catch(function (e) { toast(friendly(e), true); renderTeam(); });
             }, true);
           });
         });

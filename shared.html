@@ -4473,7 +4473,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '30 Dec 14:45 rev 29';
+    var BUILD = '30 Dec 14:55 rev 30';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
@@ -4646,6 +4646,90 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           return { needsConfirm: true };
         });
       });
+    }
+
+    /* ------------------------- password reset ------------------------- */
+    /* Supabase answers a reset request with 200 whether or not the email has
+       an account, so the page must never claim that the mail was sent. */
+    function sendReset(email) {
+      return fetch(URL_BASE + '/auth/v1/recover', {
+        method: 'POST',
+        headers: { apikey: ANON, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, redirect_to: window.location.origin + window.location.pathname })
+      }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (data) {
+          if (!res.ok) {
+            var e = new Error((data && (data.msg || data.message || data.error_description || data.error)) || ('HTTP ' + res.status));
+            e.status = res.status;
+            e.code = data && (data.code || data.error_code);
+            throw e;
+          }
+          return true;
+        });
+      });
+    }
+    function changePassword(pw) {
+      if (!session || !session.access_token) {
+        var noTok = new Error('not signed in');
+        noTok.code = 'no_token';
+        return Promise.reject(noTok);
+      }
+      return fetch(URL_BASE + '/auth/v1/user', {
+        method: 'PUT',
+        headers: { apikey: ANON, 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ password: pw })
+      }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (data) {
+          if (!res.ok) {
+            var e = new Error((data && (data.msg || data.message || data.error_description || data.error)) || ('HTTP ' + res.status));
+            e.status = res.status;
+            e.code = data && (data.code || data.error_code);
+            throw e;
+          }
+          return true;
+        });
+      });
+    }
+    function qs(s) {
+      var out = {};
+      String(s || '').replace(/^[#?]/, '').split('&').forEach(function (kv) {
+        if (!kv) return;
+        var i = kv.indexOf('=');
+        var k = i < 0 ? kv : kv.slice(0, i);
+        var v = i < 0 ? '' : kv.slice(i + 1);
+        try { out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { out[k] = v; }
+      });
+      return out;
+    }
+    /* The reset email comes back with the session in the hash
+       (#access_token=...&type=recovery). A project on the PKCE flow comes back
+       with ?code= instead, which this page cannot exchange, so it says so
+       rather than dropping the person on an empty screen. */
+    function recoveryFromUrl() {
+      var hh = qs(window.location.hash);
+      var q = qs(window.location.search);
+      if (hh.access_token && (hh.type === 'recovery' || hh.type === 'invite' || hh.type === 'signup')) {
+        return { token: hh.access_token, refresh: hh.refresh_token || null, expires: Number(hh.expires_in) || 3600 };
+      }
+      if (hh.error || hh.error_description) return { error: hh.error_description || hh.error };
+      if (q.code && !q.join) return { code: q.code };
+      if (q.error_description || q.error) return { error: q.error_description || q.error };
+      return null;
+    }
+    function stripHash() {
+      try { window.history.replaceState(null, '', window.location.pathname + (window.location.search || '')); } catch (e) {}
+    }
+    function myEmail() {
+      if (session && session.user && session.user.email) return Promise.resolve(session.user.email);
+      if (!session) return Promise.resolve('');
+      return authed('/auth/v1/user').then(function (u) {
+        if (u && u.email) {
+          session.user = { id: u.id || uidOf(), email: u.email };
+          saveSession(session);
+          return u.email;
+        }
+        return '';
+      }).catch(function () { return ''; });
     }
 
     function signOut() {
@@ -5701,6 +5785,21 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       e.code = 'member_write_refused';
       return e;
     }
+    /* The owner can add an email before that person ever signs in. If the
+       database keeps such a row with no user attached, the new account has to
+       take it over, or the person lands on "set up the ward" and the owner has
+       to remove and re-add them. Refused or unknown column: nothing happens. */
+    function claimPendingMembership() {
+      return myEmail().then(function (email) {
+        var uid = uidOf();
+        if (!email || !uid) return false;
+        return authed('/rest/v1/ward_members?user_id=is.null&email=eq.' + enc(email), {
+          method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { user_id: uid }
+        }).then(function (rows) {
+          return Array.isArray(rows) && rows.length > 0;
+        }).catch(function () { return false; });
+      });
+    }
     function removeMember(userId) {
       return authed('/rest/v1/ward_members?ward_id=eq.' + enc(ward.id) + '&user_id=eq.' + enc(userId), {
         method: 'DELETE', headers: { Prefer: 'return=representation' }
@@ -5780,6 +5879,41 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     function showGate(msg, ok) {
       ensureDom();
       var el = gateBox();
+      var stamp = '<div class="hint" style="margin-top:8px;opacity:.7">build ' + esc(BUILD) + '</div>';
+      if (authMode === 'reset') {
+        el.innerHTML = '<div class="box">' +
+          '<h1>Reset the password</h1>' +
+          '<p>Type the email you sign in with. If that email has an account here, a link to set a new password is sent to it.</p>' +
+          '<label for="gate-email">Email</label><input id="gate-email" type="email" autocomplete="username" dir="ltr" placeholder="you@hospital.com">' +
+          '<button class="btn block" id="gate-reset">Send the reset link</button>' +
+          '<button class="link" id="gate-back">Back to sign in</button>' +
+          '<div class="msg' + (ok ? ' ok' : '') + '" id="gate-msg">' + esc(msg || '') + '</div>' +
+          stamp +
+          '</div>';
+        var rb = $('#gate-reset');
+        function sendIt() {
+          var email = ($('#gate-email').value || '').trim();
+          var out = $('#gate-msg');
+          if (!email) { out.className = 'msg'; out.textContent = 'Enter the email you sign in with.'; return; }
+          rb.disabled = true;
+          rb.textContent = 'Sending…';
+          sendReset(email).then(function () {
+            rb.disabled = false;
+            rb.textContent = 'Send the reset link';
+            out.className = 'msg ok';
+            out.textContent = 'If that email has an account here, the link is on its way. Open it on this phone, set a new password, then sign in with it.';
+          }).catch(function (e) {
+            rb.disabled = false;
+            rb.textContent = 'Send the reset link';
+            out.className = 'msg';
+            out.textContent = friendly(e);
+          });
+        }
+        rb.addEventListener('click', sendIt);
+        $('#gate-email').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendIt(); });
+        $('#gate-back').addEventListener('click', function () { authMode = 'in'; showGate(''); });
+        return;
+      }
       el.innerHTML = '<div class="box">' +
         '<h1>Shared ward</h1>' +
         '<p>Sign in so the team sees the same patients. Everything is private to the ward.</p>' +
@@ -5787,6 +5921,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<label for="gate-pass">Password</label><input id="gate-pass" type="password" autocomplete="current-password" dir="ltr" placeholder="At least 6 characters">' +
         '<button class="btn block" id="gate-go">' + (authMode === 'in' ? 'Sign in' : 'Create account') + '</button>' +
         '<button class="link" id="gate-swap">' + (authMode === 'in' ? 'New here? Create an account' : 'I already have an account') + '</button>' +
+        (authMode === 'in' ? '<button class="link" id="gate-forgot" style="color:var(--muted)">Forgot password?</button>' : '') +
         '<div class="msg' + (ok ? ' ok' : '') + '" id="gate-msg">' + esc(msg || '') + '</div>' +
         '<div class="hint" style="margin-top:8px;opacity:.7">build ' + esc(BUILD) + '</div>' +
         '</div>';
@@ -5836,6 +5971,57 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         authMode = authMode === 'in' ? 'up' : 'in';
         showGate('');
       });
+      var forgot = $('#gate-forgot');
+      if (forgot) forgot.addEventListener('click', function () { authMode = 'reset'; showGate(''); });
+    }
+
+    /* The link in the reset email lands back here with a session in the hash.
+       That session is good for one thing: setting a new password. */
+    function showResetPassword(msg, ok) {
+      ensureDom();
+      var el = gateBox();
+      var who = (session && session.user && session.user.email) || '';
+      el.innerHTML = '<div class="box">' +
+        '<h1>Set a new password</h1>' +
+        '<p>Type the password you want from now on<bdi id="reset-who">' + (who ? ' for ' + esc(who) : '') + '</bdi>.</p>' +
+        '<label for="reset-pass">New password</label><input id="reset-pass" type="password" autocomplete="new-password" dir="ltr" placeholder="At least 6 characters">' +
+        '<label for="reset-pass2">Type it again</label><input id="reset-pass2" type="password" autocomplete="new-password" dir="ltr">' +
+        '<button class="btn block" id="reset-go">Save the new password</button>' +
+        '<div class="msg' + (ok ? ' ok' : '') + '" id="reset-msg">' + esc(msg || '') + '</div>' +
+        '<button class="link" id="reset-out" style="color:var(--muted)">Sign out instead</button>' +
+        '<div class="hint" style="margin-top:8px;opacity:.7">build ' + esc(BUILD) + '</div>' +
+        '</div>';
+      var out = $('#reset-msg');
+      var go = $('#reset-go');
+      /* the session in a reset link carries no email; fill it in so the person
+         can see which account they are setting the password for */
+      if (!who) myEmail().then(function (em) {
+        var el2 = $('#reset-who');
+        if (em && el2 && !el2.textContent) el2.textContent = ' for ' + em;
+      });
+      function save() {
+        var a = $('#reset-pass').value || '';
+        var b = $('#reset-pass2').value || '';
+        if (a.length < 6) { out.className = 'msg'; out.textContent = 'Use at least 6 characters for the password.'; return; }
+        if (a !== b) { out.className = 'msg'; out.textContent = 'The two passwords are not the same.'; return; }
+        go.disabled = true;
+        go.textContent = 'Saving…';
+        changePassword(a).then(function () {
+          go.disabled = false;
+          go.textContent = 'Save the new password';
+          out.className = 'msg ok';
+          out.textContent = 'Password saved. Opening the ward…';
+          return myEmail().then(function () { return afterAuth(function () { enter(); }); });
+        }).catch(function (e) {
+          go.disabled = false;
+          go.textContent = 'Save the new password';
+          out.className = 'msg';
+          out.textContent = friendly(e);
+        });
+      }
+      go.addEventListener('click', save);
+      $('#reset-pass2').addEventListener('keydown', function (e) { if (e.key === 'Enter') save(); });
+      $('#reset-out').addEventListener('click', signOut);
     }
 
     function friendly(e) {
@@ -5856,6 +6042,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (c === 'clear_refused') return 'The ward would not let the old patients go, so nothing was changed. The delete permission on patients is missing - tell Osama to re-run the patient policies.';
       if (c === 'import_incomplete') return 'Only part of the file landed (' + ((e && e.message) || '') + '). Run the import again - it is safe to repeat and replaces what is there.';
       if (/duplicate key/i.test(m)) return 'Some of those rows were already in the ward. Run the import once more - it now replaces them instead of adding them twice.';
+      if (c === 'email_address_not_authorized' || /not authorized/i.test(m)) return "The mail service refused to send to that address. Supabase's built-in mailer only delivers to addresses on the project team, so send this person an invite link instead, or set up custom SMTP in Supabase.";
       if (c === 'member_write_refused') return m + ' Nothing changed: the database refused it. The permissions block for this has to be run once in Supabase.';
       if (c === 'invite_unreadable') return 'The link was saved but this page cannot read it back, so the select policy on ward_invites is refusing. Tell Osama to re-run the invite SQL block.';
       if (/fetch|network|Failed to fetch/i.test(m)) return 'No connection. Check the internet and try again.';
@@ -5957,6 +6144,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
         '<button class="btn block" id="setup-import">Import the backup file</button>' +
         '<input type="file" id="setup-file" accept="application/json,.json,text/plain" class="hidden">' +
         '<button class="link" id="setup-empty">Start with an empty ward</button>' +
+        '<div class="field" style="margin-top:14px"><label for="setup-join">Added to a team already? Paste the invite link</label>' +
+        '<input class="input" id="setup-join" dir="ltr" placeholder="…shared.html?join=…"></div>' +
+        '<button class="btn sm" id="setup-join-go">Join that ward</button>' +
         '<button class="link" id="setup-out" style="color:var(--muted)">Sign out</button>' +
         '<div class="msg" id="setup-msg">' + esc(msg || '') + '</div>' +
         '<div class="hint" id="setup-progress" style="margin-top:10px"></div>' +
@@ -6010,6 +6200,18 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
           scheduleSync(200);
         }).catch(function (err) { out.textContent = friendly(err); });
       });
+      $('#setup-join-go').addEventListener('click', function () {
+        var raw = ($('#setup-join').value || '').trim();
+        var m = /[?&]join=([A-Za-z0-9_-]{8,})/.exec(raw);
+        var tok = m ? m[1] : (/^[A-Za-z0-9_-]{8,}$/.test(raw) ? raw : '');
+        if (!tok) { out.textContent = 'That is not an invite link. Paste the whole link the owner sent.'; return; }
+        ls(JOIN_KEY, tok);
+        out.textContent = 'Joining…';
+        applyPendingJoin().then(function (joined) {
+          if (!joined) { out.textContent = joinError || 'That link did not work. Ask the owner for a new one.'; return; }
+          return afterAuth(function () { enter(); });
+        });
+      });
       $('#setup-out').addEventListener('click', signOut);
     }
 
@@ -6029,6 +6231,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             (ward && role === 'owner' ? '<button class="btn sec sm" id="cloud-rename">Rename</button>' : '') + '</div>' +
           '<div class="row"><div class="grow"><div class="t">Signed in as</div>' +
             '<div class="d" dir="ltr">' + esc(who) + '</div></div>' +
+            '<button class="btn sec sm" id="cloud-pass">Password</button>' +
             '<button class="btn sec sm" id="cloud-signout">Sign out</button></div>' +
           '<div class="row"><div class="grow"><div class="t">Sync</div>' +
             '<div class="d" id="cloud-sync-note">' + esc(syncNote()) + '</div></div>' +
@@ -6050,6 +6253,28 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
             } }
           ],
           onOpen: function (root) { var i = $('#ward-name-input', root); if (i) i.focus(); }
+        });
+      });
+      var cp = $('#cloud-pass');
+      if (cp) cp.addEventListener('click', function () {
+        openModal({
+          title: 'Change the password',
+          html: '<div class="field" style="margin-top:10px"><label for="new-pass">New password</label>' +
+            '<input class="input" id="new-pass" type="password" autocomplete="new-password" dir="ltr" placeholder="At least 6 characters"></div>' +
+            '<div class="field"><label for="new-pass2">Type it again</label>' +
+            '<input class="input" id="new-pass2" type="password" autocomplete="new-password" dir="ltr"></div>',
+          buttons: [
+            { label: 'Cancel', className: 'sec', onClick: function () { closeModal(); } },
+            { label: 'Save', className: '', onClick: function () {
+              var a = ($('#new-pass').value || '');
+              var b = ($('#new-pass2').value || '');
+              if (a.length < 6) { toast('Use at least 6 characters', true); return; }
+              if (a !== b) { toast('The two passwords are not the same', true); return; }
+              changePassword(a).then(function () { closeModal(); toast('Password changed'); })
+                .catch(function (e) { toast(friendly(e), true); });
+            } }
+          ],
+          onOpen: function (root) { var i = $('#new-pass', root); if (i) i.focus(); }
         });
       });
       var so = $('#cloud-signout');
@@ -6300,6 +6525,17 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       if (fromUrl) ls(JOIN_KEY, fromUrl);
       loadSession();
       imgPath = parse(ls(IMGS_KEY)) || {};
+      var rec = recoveryFromUrl();
+      if (rec) {
+        stripHash();
+        if (rec.token) {
+          applyToken({ access_token: rec.token, refresh_token: rec.refresh, expires_in: rec.expires, user: null });
+          showResetPassword('');
+          return;
+        }
+        if (rec.code) { showGate('That reset link cannot be finished on this page. Open the link on this phone once more, or use Forgot password to send a new one.'); return; }
+        if (rec.error) { showGate('The reset link did not work: ' + rec.error + ' Use Forgot password to send a new one.'); return; }
+      }
       if (!session) { showGate(''); return; }
       afterAuth(onReady);
     }
@@ -6313,6 +6549,9 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     function afterAuth(onReady) {
       setStatus('idle');
       return applyPendingJoin().then(function () { return loadWard(); }).then(function () {
+        if (ward) return null;
+        return claimPendingMembership().then(function (claimed) { return claimed ? loadWard() : null; });
+      }).then(function () {
         if (!ward) { showSetup(''); return null; }
         return pullAll().then(function (rows) {
           state = normalizeState(stateFromRows(ward.row, rows));

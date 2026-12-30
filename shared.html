@@ -241,6 +241,12 @@ input[type=search]{-webkit-appearance:none;appearance:none}
 .fact.stack .v.notes-days{display:flex;flex-direction:column;gap:9px}
 .note-day{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:#f7f9fd;font-size:15px}
 .note-date{color:var(--primary);font-weight:700}
+/* The newest day's update, pulled to the top of the record so it is the first
+   thing he sees when a patient opens. */
+.latest-card{border:1px solid #bfe0c8;border-left:4px solid #2e7d46;border-radius:12px;background:#eaf6ee;padding:10px 12px;margin:4px 0 12px}
+.latest-tag{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#2e7d46;margin-bottom:3px}
+.latest-body{font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.latest-date{color:#1f6b39;font-weight:700}
 
 /* ---------- record journal: today's updates + to do tomorrow ---------- */
 .jsec{margin-top:2px}
@@ -2316,6 +2322,61 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
     return '<div class="fact stack"><span class="k">Notes</span><span class="v notes-days">' + html + '</span></div>';
   }
 
+  /* The day a "17/12" or "17/12/2026" entry belongs to. A day written without
+     a year is this year, unless that day is still ahead of us. */
+  function noteDayISO(head) {
+    var m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?/.exec(String(head || ''));
+    if (!m) return '';
+    var d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+    if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12)) return '';
+    var y = m[3] ? parseInt(m[3].length === 2 ? '20' + m[3] : m[3], 10) : new Date().getFullYear();
+    var dt = new Date(y, mo - 1, d);
+    if (!m[3] && dt.getTime() - Date.now() > 86400000) dt = new Date(y - 1, mo - 1, d);
+    return isoOf(dt);
+  }
+
+  /* The newest thing written about this patient: the last dated entry of the
+     notes log, or a journal update from a later day. Nothing at all when the
+     record has neither. */
+  function latestDay(p) {
+    var best = null;
+    var text = (p.notes === null || p.notes === undefined) ? '' : String(p.notes);
+    if (text.trim()) {
+      var blocks = [], cur = null;
+      text.split(/\r?\n/).forEach(function (ln) {
+        if (!ln.trim()) return;
+        var m = NOTE_DAY.exec(ln);
+        if (!cur || m) { cur = { head: m ? m[0].replace(/\s+$/, '') : '', lines: [] }; blocks.push(cur); }
+        var body = (m ? ln.slice(m[0].length) : ln).replace(/^\s+|\s+$/g, '');
+        if (body) cur.lines.push(body);
+      });
+      var last = null;
+      blocks.forEach(function (b) { if (b.head) last = b; });
+      if (last && last.lines.length) best = { head: last.head, text: last.lines.join('\n'), day: noteDayISO(last.head) };
+    }
+    var ups = sortedUpdates(p);
+    if (ups.length) {
+      var u = ups[0];
+      var day = stampDay(u.at) || '';
+      if (!best || (day && (!best.day || day >= best.day))) {
+        best = { head: day ? fmtShort(day) + ':' : '', text: u.text || '', day: day };
+      }
+    }
+    return (best && String(best.text || '').trim()) ? best : null;
+  }
+
+  function latestUpdateCard(p) {
+    var it = latestDay(p);
+    if (!it) return '';
+    return '<div class="latest-card">' +
+      '<div class="latest-tag">Latest update</div>' +
+      '<div class="latest-body" dir="auto">' +
+        (it.head ? '<b class="latest-date">' + esc(it.head) + '</b> ' : '') +
+        esc(it.text) +
+      '</div>' +
+      '</div>';
+  }
+
   function renderDataTab(p) {
     var el = $('#tab-data');
     var labCount = p.labs.length;
@@ -2336,6 +2397,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
       factRow('Admission date', p.admissionDate ? fmtDate(p.admissionDate) : '') +
       (gone ? factRow('Discharged', p.dischargedAt ? fmtDate(p.dischargedAt) : 'Yes') : '') +
       '<div class="fact"><span class="k">Section</span><span class="v"><select class="input" id="move-section" style="min-height:40px;padding:6px 10px">' + secOptions + '</select></span></div>' +
+      latestUpdateCard(p) +
       factRow('Diagnosis', p.diagnosis, '', true) +
       factRow('History', p.history, '', true) +
       factRow('Past medical history', p.pmh, '', true) +
@@ -4409,7 +4471,7 @@ kbd{font-family:inherit;background:var(--bg);border:1px solid var(--line);border
          URLs
      ===================================================================== */
   var CLOUD = (function () {
-    var BUILD = '29 Dec 20:30 rev 25';
+    var BUILD = '30 Dec 09:50 rev 26';
     var URL_BASE = 'https://asemrsjcxtvzcdamqpmd.supabase.co';
     var ANON = 'sb_publishable_b4f0f-VjzfwJT7Ux0a8Iug_XVHZ3fPk';
     var SESS_KEY = 'vt.shared.session.v1';
